@@ -36,7 +36,11 @@ itself:
   outside the deploy tree.
 - Each LaTeX label is a named destination of the same name (hyperref's
   ``destlabel``). Sphinx writes a label for each need, section and page:
-  ``<page>:<anchor>``.
+  ``<page>:<anchor>``. ``destlabel`` names an anchor by its first label
+  only, and Sphinx writes all ids of a section at one anchor. So
+  ``pdf_links`` gives each section id after the first its own anchor: a
+  label above a section (``.. _UID:``, as in a StrictDoc export) is a
+  destination too.
 - A link to a document of the set becomes a link to its PDF:
   ``<title>_<version>.pdf#<page>:<anchor>``, which hyperref writes as a
   "go to remote" action (file and named destination). A link to another

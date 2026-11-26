@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Sphinx extension: the links of a PDF go into the PDF set, and none is dead.
+r"""Sphinx extension: the links of a PDF go into the PDF set, and none is dead.
 
 **Into the PDF set.** The PDFs of a document set go into one folder,
 ``deploy/pdf``, as ``<title>_<version>.pdf`` (``docrefs.py pdf-deliver``). A
@@ -13,6 +13,16 @@ anchor. The destinations exist because zdocs_conf sets hyperref's
 ``destlabel``: each LaTeX label is a destination of the same name. hyperref
 writes such a link as a "go to remote" action (GoToR), file and destination.
 ``zdocs_pdf_peers`` (from docrefs) maps each peer's URL to its file.
+
+**A destination for each label of a section.** ``destlabel`` gives an anchor
+the name of its FIRST label only. Sphinx writes all ids of a section after
+its title, at one anchor: ``\label{<page>:<a>}\label{<page>:<b>}``. A
+section gets a second id from a label just above it (``.. _b:``), for example
+the UID labels of a StrictDoc export. Without help, ``b`` is no destination,
+and a link from another PDF of the set to ``#<page>:<b>`` is dead. In a
+LaTeX build, this extension writes each id after the first with its own
+anchor (``\phantomsection\label{<page>:<b>}``), at the same place. Only
+the labels of section titles change.
 
 **No dead link.** A PDF has no sibling tree of HTML pages. Two kinds of link
 from the HTML world are dead in it:
@@ -81,6 +91,35 @@ def pdf_target(uri, peers):
     return None
 
 
+def section_labels(translator_class):
+    """A subclass of the LaTeX ``translator_class`` that gives each id of a
+    section after the first its own anchor, so ``destlabel`` makes it a
+    named destination too."""
+
+    class SectionLabels(translator_class):
+        def hypertarget_to(self, node, anchor=False):
+            if not isinstance(node, nodes.section) or len(node["ids"]) < 2:
+                return super().hypertarget_to(node, anchor)
+            first, *others = node["ids"]
+            labels = self.hypertarget(first, anchor=False) + "".join(
+                self.hypertarget(node_id, anchor=True) for node_id in others
+            )
+            return (r"\phantomsection" if anchor else "") + labels
+
+    SectionLabels.__name__ = f"SectionLabels{translator_class.__name__}"
+    return SectionLabels
+
+
+def _wrap_translator(app):
+    # At builder-inited, so the class that another extension registered
+    # (set_translator) is the one that is extended, not replaced.
+    if app.builder.format != "latex":
+        return
+    app.set_translator(
+        app.builder.name, section_labels(app.builder.get_translator_class()), override=True
+    )
+
+
 def _unlink(app, doctree, docname):
     if app.builder.format != "latex":
         return
@@ -116,5 +155,6 @@ def _unlink(app, doctree, docname):
 def setup(app):
     # {peer URL: PDF file name}, set by zdocs_conf from the registry.
     app.add_config_value("zdocs_pdf_peers", {}, "env")
+    app.connect("builder-inited", _wrap_translator)
     app.connect("doctree-resolved", _unlink, priority=900)
-    return {"version": "1.0", "parallel_read_safe": True, "parallel_write_safe": True}
+    return {"version": "1.1", "parallel_read_safe": True, "parallel_write_safe": True}

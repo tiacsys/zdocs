@@ -88,6 +88,32 @@ def test_a_pdf_has_no_dead_link(app):
     assert "http://localhost:8000/html/peer/index.html#REQ-1" in warnings
 
 
+@pytest.mark.sphinx("latex", srcdir=_ROOT)
+def test_each_id_of_a_section_is_a_destination(app):
+    # destlabel names an anchor by its first label only: the second id needs
+    # an anchor of its own, or a link from another PDF to it is dead.
+    app.build()
+    tex = (Path(app.outdir) / "pdflinks.tex").read_text()
+    assert (
+        "\\label{\\detokenize{index:a-section-with-two-ids}}"
+        "\\phantomsection\\label{\\detokenize{index:sd-uid-001}}"
+    ) in tex
+    # A section with one id keeps the plain label.
+    assert "\\phantomsection\\label{\\detokenize{index:pdf-links}}" not in tex
+
+
+def test_the_translator_of_another_extension_is_extended():
+    from sphinx.writers.latex import LaTeXTranslator
+
+    from pdf_links import section_labels
+
+    class Other(LaTeXTranslator):
+        pass
+
+    cls = section_labels(Other)
+    assert issubclass(cls, Other)
+
+
 def test_a_link_marked_internal_with_an_external_target_is_text_too():
     # sphinx-needs marks a needtable link "internal" by the row's need.
     from types import SimpleNamespace
