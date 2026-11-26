@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<doxygenindex xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="index.xsd" version="1.16.1" xml:lang="en-US">
+  <compound refid="structplain" kind="struct"><name>plain</name>
+    <member refid="structplain_1a1933f4cb01d3acb0b34d1309c45dd785" kind="variable"><name>x</name></member>
+  </compound>
+  <compound refid="structpm__notifier" kind="struct"><name>pm_notifier</name>
+    <member refid="structpm__notifier_1ab984ee41f70a8d07e0e4a4311e15a59e" kind="variable"><name>state_entry</name></member>
+  </compound>
+  <compound refid="compounds_8h" kind="file"><name>compounds.h</name>
+    <member refid="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" kind="function"><name>sys_trace_thread_switched_in</name></member>
+  </compound>
+  <compound refid="req_8dox" kind="file"><name>req.dox</name>
+  </compound>
+  <compound refid="group__tracing__apis" kind="group"><name>tracing_apis</name>
+    <member refid="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" kind="function"><name>sys_trace_thread_switched_in</name></member>
+  </compound>
+  <compound refid="requirement_REQ-C-1" kind="requirement"><name>REQ-C-1</name>
+  </compound>
+  <compound refid="requirement_REQ-C-2" kind="requirement"><name>REQ-C-2</name>
+  </compound>
+  <compound refid="requirement_REQ-C-3" kind="requirement"><name>REQ-C-3</name>
+  </compound>
+  <compound refid="requirement_REQ-C-4" kind="requirement"><name>REQ-C-4</name>
+  </compound>
+</doxygenindex>

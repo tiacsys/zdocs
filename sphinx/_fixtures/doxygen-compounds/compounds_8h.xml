@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="1.16.1" xml:lang="en-US">
+  <compounddef id="compounds_8h" kind="file" language="C++">
+    <compoundname>compounds.h</compoundname>
+    <innerclass refid="structpm__notifier" prot="public">pm_notifier</innerclass>
+    <innerclass refid="structplain" prot="public">plain</innerclass>
+    <sectiondef kind="func">
+      <member refid="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" kind="function"><name>sys_trace_thread_switched_in</name></member>
+    </sectiondef>
+    <briefdescription>
+<para>Compound fixture. </para>
+    </briefdescription>
+    <detaileddescription>
+    </detaileddescription>
+    <programlisting>
+<codeline lineno="1"><highlight class="normal"></highlight></codeline>
+<codeline lineno="7"><highlight class="normal"></highlight></codeline>
+<codeline lineno="15"><highlight class="normal"></highlight></codeline>
+<codeline lineno="21" refid="structpm__notifier" refkind="compound"><highlight class="normal"></highlight><highlight class="keyword">struct<sp/></highlight><highlight class="normal"><ref refid="structpm__notifier" kindref="compound">pm_notifier</ref><sp/>{</highlight></codeline>
+<codeline lineno="23" refid="structpm__notifier_1ab984ee41f70a8d07e0e4a4311e15a59e" refkind="member"><highlight class="normal"><sp/><sp/><sp/><sp/>void<sp/>(*<ref refid="structpm__notifier_1ab984ee41f70a8d07e0e4a4311e15a59e" kindref="member">state_entry</ref>)(</highlight><highlight class="keywordtype">int</highlight><highlight class="normal"><sp/>state);</highlight></codeline>
+<codeline lineno="24"><highlight class="normal">};</highlight></codeline>
+<codeline lineno="25"><highlight class="normal"></highlight></codeline>
+<codeline lineno="31" refid="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" refkind="member"><highlight class="normal"></highlight><highlight class="keywordtype">void</highlight><highlight class="normal"><sp/><ref refid="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" kindref="member">sys_trace_thread_switched_in</ref>(</highlight><highlight class="keywordtype">void</highlight><highlight class="normal">);</highlight></codeline>
+<codeline lineno="32"><highlight class="normal"></highlight></codeline>
+<codeline lineno="34"><highlight class="normal"></highlight></codeline>
+<codeline lineno="41"><highlight class="normal"></highlight></codeline>
+<codeline lineno="43"><highlight class="normal"></highlight></codeline>
+<codeline lineno="47" refid="structplain" refkind="compound"><highlight class="normal"></highlight><highlight class="keyword">struct<sp/></highlight><highlight class="normal"><ref refid="structplain" kindref="compound">plain</ref><sp/>{</highlight></codeline>
+<codeline lineno="49" refid="structplain_1a1933f4cb01d3acb0b34d1309c45dd785" refkind="member"><highlight class="normal"><sp/><sp/><sp/><sp/></highlight><highlight class="keywordtype">int</highlight><highlight class="normal"><sp/><ref refid="structplain_1a1933f4cb01d3acb0b34d1309c45dd785" kindref="member">x</ref>;</highlight></codeline>
+<codeline lineno="50"><highlight class="normal">};</highlight></codeline>
+    </programlisting>
+    <satisfies>
+      <requirement refid="requirement_REQ-C-3"></requirement>
+    </satisfies>
+    <location file="compounds.h"/>
+  </compounddef>
+</doxygen>

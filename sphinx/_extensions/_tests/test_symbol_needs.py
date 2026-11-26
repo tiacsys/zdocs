@@ -128,6 +128,60 @@ def test_every_annotated_symbol_once_sectioned_by_compound():
     assert not any("k_queue_cancel_wait" in line for line in lines)
 
 
+COMPOUNDS = FIXTURES / "doxygen-compounds"
+
+
+def _compound(xml_name):
+    return ET.parse(COMPOUNDS / xml_name).getroot().find("compounddef")
+
+
+def test_parse_compound_of_a_group_block():
+    info = dp.parse_compound(_compound("group__tracing__apis.xml"), "api")
+    # @defgroup and a later @addtogroup block both count
+    assert info["satisfies"] == ["REQ-C-1", "REQ-C-4"]
+    assert info["name"] == "tracing_apis" and info["kind"] == "group"
+    assert info["brief"] == "Tracing hooks."
+    assert info["doxygen_url"] == "api/group__tracing__apis.html"
+    assert info["source_file"] == ""  # a group has no location
+
+
+def test_parse_compound_of_a_struct_and_a_file():
+    s = dp.parse_compound(_compound("structpm__notifier.xml"), "api")
+    assert (s["kind"], s["name"], s["satisfies"]) == ("struct", "pm_notifier", ["REQ-C-2"])
+    assert s["source_file"].startswith("compounds.h (line ")
+    f = dp.parse_compound(_compound("compounds_8h.xml"), "api")
+    assert (f["kind"], f["name"], f["satisfies"]) == ("file", "compounds.h", ["REQ-C-3"])
+
+
+def test_compound_need_id_names_the_kind():
+    assert rb.compound_need_id("group", "tracing_apis") == "IMPL-group-tracing_apis"
+    assert rb.compound_need_id("file", "atomic_c.h") == "IMPL-file-atomic_c_h"
+    assert rb.compound_need_id("struct", "pm_notifier", {"implementation": "impl"}) == (
+        "IMPL-struct-pm_notifier"
+    )
+
+
+def test_compounds_with_satisfies_become_needs():
+    lines = sn.symbol_needs_rst(COMPOUNDS, "api")
+    ids = _ids(lines)
+    assert set(ids) == {
+        "IMPL-file-compounds_h",
+        "IMPL-group-tracing_apis",
+        "IMPL-struct-pm_notifier",
+        "IMPL-sys_trace_thread_switched_in",
+    }
+    assert len(ids) == len(set(ids))  # each once, however many compounds list it
+    assert not any("plain" in i for i in ids)
+    text = "\n".join(lines)
+    assert ":satisfies: REQ-C-1; REQ-C-4" in text
+    assert "`Group tracing_apis <api/group__tracing__apis.html>`__ — Tracing hooks." in text
+
+
+def test_one_group_includes_the_group_need():
+    ids = _ids(sn.symbol_needs_rst(COMPOUNDS, "api", group="tracing_apis"))
+    assert ids == ["IMPL-group-tracing_apis", "IMPL-sys_trace_thread_switched_in"]
+
+
 def test_one_group():
     lines = sn.symbol_needs_rst(XML, "api", group="queue_apis")
     assert _ids(lines) == ["IMPL-k_queue_init", "IMPL-k_queue_append", "IMPL-K_QUEUE_MAX"]

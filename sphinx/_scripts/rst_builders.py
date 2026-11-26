@@ -370,7 +370,18 @@ def symbol_need_id(name, need_names=None):
     return f"{prefix}-{name}"
 
 
-def build_symbol_need_rst(info, need_names=None, depends_field=False):
+def compound_need_id(kind, name, need_names=None):
+    """The need id of a compound (group, file, struct, union) that satisfies a
+    requirement: ``<TYPE>-<kind>-<name>``, e.g. ``IMPL-group-tracing_apis``.
+
+    The kind keeps it apart from a member of the same name; a character a
+    need id cannot hold (the dot of ``atomic_c.h``) becomes ``_``.
+    """
+    prefix = symbol_need_id("", need_names).rstrip("-")
+    return f"{prefix}-{kind}-{re.sub(r'[^A-Za-z0-9_]', '_', name)}"
+
+
+def build_symbol_need_rst(info, need_names=None, depends_field=False, need_id=None):
     """Build the RST block for one API symbol's need (the ``implementation`` role).
 
     ``info`` is a `doxygen_parser.parse_symbol` result. The requirements it
@@ -378,12 +389,13 @@ def build_symbol_need_rst(info, need_names=None, depends_field=False):
     the symbol under the link's incoming name, beside its verifying test cases.
     The kind, declaration and Doxygen page go in the body, where no field has
     to be declared for them. ``depends_field``: set the ``depends_on`` field
-    (see `_depends_on_rst`).
+    (see `_depends_on_rst`). ``need_id``: the id of a compound's need
+    (`compound_need_id`); a member's is `symbol_need_id`.
     """
     name = info["name"]
     lines = [
         f".. {_need_name(need_names, 'implementation')}:: {name}",
-        f"   :id: {symbol_need_id(name, need_names)}",
+        f"   :id: {need_id or symbol_need_id(name, need_names)}",
     ]
     if info["satisfies"]:
         lines.append(f"   :{_need_name(need_names, 'satisfies')}: {'; '.join(info['satisfies'])}")

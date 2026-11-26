@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="1.16.1" xml:lang="en-US">
+  <compounddef id="group__tracing__apis" kind="group">
+    <compoundname>tracing_apis</compoundname>
+    <title>Tracing APIs</title>
+    <innerclass refid="structpm__notifier" prot="public">pm_notifier</innerclass>
+    <sectiondef kind="func">
+      <memberdef kind="function" id="group__tracing__apis_1ga9ef303bcf4fd90aa55a034ba258446ea" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+        <type>void</type>
+        <definition>void sys_trace_thread_switched_in</definition>
+        <argsstring>(void)</argsstring>
+        <name>sys_trace_thread_switched_in</name>
+        <param>
+          <type>void</type>
+        </param>
+        <satisfies>
+          <requirement refid="requirement_REQ-C-1"></requirement>
+        </satisfies>
+        <briefdescription>
+<para>Trace a thread switch. </para>
+        </briefdescription>
+        <detaileddescription>
+        </detaileddescription>
+        <inbodydescription>
+        </inbodydescription>
+        <location file="compounds.h" line="31" column="6" declfile="compounds.h" declline="31" declcolumn="6"/>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+<para>Tracing hooks. </para>
+    </briefdescription>
+    <detaileddescription>
+    </detaileddescription>
+    <satisfies>
+      <requirement refid="requirement_REQ-C-1"></requirement>
+      <requirement refid="requirement_REQ-C-4"></requirement>
+    </satisfies>
+  </compounddef>
+</doxygen>

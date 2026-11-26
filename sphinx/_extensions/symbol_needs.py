@@ -11,6 +11,11 @@ into a need (the ``implementation`` role) linked to those requirements (the
 ``satisfies`` role), so a requirement's page shows what implements it next to
 what verifies it.
 
+A ``\\satisfies`` in a group block (``@defgroup``, ``@addtogroup``), a file block
+(``@file``) or on a struct or union is a ``<satisfies>`` child of that
+compound. It becomes a need of the compound, id ``<TYPE>-<kind>-<name>``
+(`rst_builders.compound_need_id`), first in the compound's section.
+
 Loaded only for a document whose registry entry has a ``symbol_needs:`` block,
 which also names the Doxygen document whose XML is read.
 """
@@ -21,10 +26,10 @@ from pathlib import Path
 from docutils import nodes
 from docutils.parsers.rst import Directive
 from docutils.statemachine import ViewList
-from doxygen_parser import SourcePages, load_group_index, page_url, parse_symbol
+from doxygen_parser import SourcePages, load_group_index, page_url, parse_compound, parse_symbol
 from input_tracking import _note_input
 from needs_fields import depends_field
-from rst_builders import build_symbol_need_rst
+from rst_builders import build_symbol_need_rst, compound_need_id
 
 from sphinx.util import logging
 
@@ -81,6 +86,15 @@ def symbol_needs_rst(
             continue
         cdef = ET.parse(xml).getroot().find("compounddef")
         blocks = []
+        if cdef.find("satisfies/requirement") is not None and cdef.get("id") not in seen:
+            seen.add(cdef.get("id"))
+            info = parse_compound(cdef, html_dir, source_pages)
+            with_depends = bool(depends_field) and depends_field(
+                info["depends_on"], f"symbolneeds: {info['name']}"
+            )
+            need_id = compound_need_id(info["kind"], info["name"], need_names)
+            blocks += build_symbol_need_rst(info, need_names, with_depends, need_id).splitlines()
+            blocks.append("")
         for md in cdef.iter("memberdef"):
             if md.find("satisfies") is None or md.get("id") in seen:
                 continue

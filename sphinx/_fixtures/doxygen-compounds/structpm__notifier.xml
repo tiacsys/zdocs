@@ -1,0 +1,36 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="1.16.1" xml:lang="en-US">
+  <compounddef id="structpm__notifier" kind="struct" language="C++" prot="public">
+    <compoundname>pm_notifier</compoundname>
+    <includes refid="compounds_8h" local="no">compounds.h</includes>
+    <sectiondef kind="public-attrib">
+      <memberdef kind="variable" id="structpm__notifier_1ab984ee41f70a8d07e0e4a4311e15a59e" prot="public" static="no" mutable="no">
+        <type>void(*</type>
+        <definition>void(* pm_notifier::state_entry) (int state)</definition>
+        <argsstring>)(int state)</argsstring>
+        <name>state_entry</name>
+        <qualifiedname>pm_notifier::state_entry</qualifiedname>
+        <briefdescription>
+        </briefdescription>
+        <detaileddescription>
+<para>Called on a state change. </para>
+        </detaileddescription>
+        <inbodydescription>
+        </inbodydescription>
+        <location file="compounds.h" line="23" column="1" bodyfile="compounds.h" bodystart="23" bodyend="-1"/>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+<para>A notifier of power state changes. </para>
+    </briefdescription>
+    <detaileddescription>
+    </detaileddescription>
+    <satisfies>
+      <requirement refid="requirement_REQ-C-2"></requirement>
+    </satisfies>
+    <location file="compounds.h" line="21" column="1" bodyfile="compounds.h" bodystart="21" bodyend="24"/>
+    <listofallmembers>
+      <member refid="structpm__notifier_1ab984ee41f70a8d07e0e4a4311e15a59e" prot="public" virt="non-virtual"><scope>pm_notifier</scope><name>state_entry</name></member>
+    </listofallmembers>
+  </compounddef>
+</doxygen>

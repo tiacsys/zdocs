@@ -678,6 +678,41 @@ def parse_symbol(
     )
 
 
+def parse_compound(
+    compounddef: ET.Element, html_dir: str, source_pages: "SourcePages | None" = None
+) -> SymbolInfo:
+    """A group, file, struct or union that carries a ``\\satisfies`` as a
+    need's data, the same shape as `parse_symbol`.
+
+    Doxygen 1.16 writes the ``<satisfies>`` of a compound as a child of its
+    compounddef: from a ``@defgroup`` or ``@addtogroup`` block, a ``@file``
+    block, or the doc comment of a struct. The name is the compound's name
+    (a group's id, a file's name); the brief falls back to a group's title.
+    The page is the compound's own (``<id>.html``). A group has no location.
+    """
+    ident = compounddef.get("id", "")
+    loc = compounddef.find("location")
+    source_file = source_url = ""
+    if loc is not None and loc.get("file"):
+        fpath, line = loc.get("file"), loc.get("line", "")
+        source_file = f"{fpath} (line {line})" if line else fpath
+        if source_pages is not None and line:
+            source_url = source_pages.url(html_dir, fpath, line)
+    brief = para_text(compounddef.find("briefdescription/para"), RefLinks(local=html_dir))
+    depends_label, depends_on = kconfig_depends(compounddef.find("detaileddescription"))
+    return SymbolInfo(
+        name=compounddef.findtext("compoundname", "").strip(),
+        kind=compounddef.get("kind", ""),
+        satisfies=requirement_uids(compounddef, "satisfies"),
+        brief=brief or (compounddef.findtext("title") or "").strip(),
+        source_file=source_file,
+        source_url=source_url,
+        doxygen_url=f"{html_dir}/{ident}.html" if html_dir and ident else "",
+        depends_on=depends_on,
+        depends_label=depends_label,
+    )
+
+
 def member_source(memberdef, html_dir, source_pages=None):
     """``(source_file, source_url)`` of a function's body: ``"main.c (line 290)"``
     and its line in the source listing under ``html_dir``, or ``""`` without one."""

@@ -1,0 +1,13 @@
+/**
+\requirement REQ-C-1 Tracing hooks
+The kernel shall provide tracing hooks.
+
+\requirement REQ-C-2 Power notifier
+The kernel shall notify power state changes.
+
+\requirement REQ-C-3 Compound header
+The fixture header shall exist.
+
+\requirement REQ-C-4 Group added to
+A group block added to later shall count.
+*/

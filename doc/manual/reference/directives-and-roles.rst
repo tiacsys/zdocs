@@ -475,9 +475,19 @@ emitted, in sections headed by the group (or file) that documents it. With a
 Doxygen group name, only that group's symbols, with no heading. Each symbol is
 emitted once. A symbol without ``\satisfies`` gets no need.
 
+A ``\satisfies`` in a group block (``@defgroup``, ``@addtogroup``), a file
+block (``@file``) or on a struct or union belongs to that compound: it
+becomes one need of the compound, first in the compound's section (and, with
+a group name, first in that group's needs).
+
 Each need is titled with the symbol name and has the id
 ``<TYPE>-<symbol>``, where ``<TYPE>`` is the need type's name in upper case
-(``IMPL-k_queue_init``). Its body gives the kind, the brief, a link to the
+(``IMPL-k_queue_init``). A compound's need has the id
+``<TYPE>-<kind>-<name>`` (``IMPL-group-tracing_apis``,
+``IMPL-struct-pm_notifier``, ``IMPL-file-atomic_c_h``): the kind keeps it apart
+from a member of the same name, and a character a need id cannot hold becomes
+``_``. Its brief falls back to a group's title, and a group, which has no
+location, has no "Declared in". Its body gives the kind, the brief, a link to the
 symbol's Doxygen page and the file it is declared in; no custom field is
 needed for them. "Declared in" links to the declaration's line in Doxygen's
 source listing, if the run wrote one: with ``SOURCE_BROWSER = YES`` for every

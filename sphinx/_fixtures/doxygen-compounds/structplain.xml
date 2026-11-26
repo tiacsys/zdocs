@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="1.16.1" xml:lang="en-US">
+  <compounddef id="structplain" kind="struct" language="C++" prot="public">
+    <compoundname>plain</compoundname>
+    <includes refid="compounds_8h" local="no">compounds.h</includes>
+    <sectiondef kind="public-attrib">
+      <memberdef kind="variable" id="structplain_1a1933f4cb01d3acb0b34d1309c45dd785" prot="public" static="no" mutable="no">
+        <type>int</type>
+        <definition>int plain::x</definition>
+        <argsstring></argsstring>
+        <name>x</name>
+        <qualifiedname>plain::x</qualifiedname>
+        <briefdescription>
+        </briefdescription>
+        <detaileddescription>
+<para>A member. </para>
+        </detaileddescription>
+        <inbodydescription>
+        </inbodydescription>
+        <location file="compounds.h" line="49" column="5" bodyfile="compounds.h" bodystart="49" bodyend="-1"/>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+<para>Not annotated: must not become a need. </para>
+    </briefdescription>
+    <detaileddescription>
+    </detaileddescription>
+    <location file="compounds.h" line="47" column="1" bodyfile="compounds.h" bodystart="47" bodyend="50"/>
+    <listofallmembers>
+      <member refid="structplain_1a1933f4cb01d3acb0b34d1309c45dd785" prot="public" virt="non-virtual"><scope>plain</scope><name>x</name></member>
+    </listofallmembers>
+  </compounddef>
+</doxygen>
