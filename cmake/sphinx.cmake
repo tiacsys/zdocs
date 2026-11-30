@@ -231,6 +231,12 @@ function(add_sphinx_target doc_name)
   if(NOT ZDOCS_TWISTER_OUT STREQUAL "")
     list(APPEND SPHINX_ENV ZDOCS_TWISTER_OUT=${ZDOCS_TWISTER_OUT})
   endif()
+  # The consumer's stylesheets for every Sphinx document. One variable for the
+  # list, joined with "|": a ";" would split the entry of SPHINX_ENV.
+  if(NOT "${ZDOCS_SPHINX_EXTRA_CSS}" STREQUAL "")
+    string(REPLACE ";" "|" _zdocs_extra_css "${ZDOCS_SPHINX_EXTRA_CSS}")
+    list(APPEND SPHINX_ENV "ZDOCS_SPHINX_EXTRA_CSS=${_zdocs_extra_css}")
+  endif()
   if(NOT ZDOCS_COVERAGE_OUT STREQUAL "")
     list(APPEND SPHINX_ENV ZDOCS_COVERAGE_OUT=${ZDOCS_COVERAGE_OUT})
   endif()

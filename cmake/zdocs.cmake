@@ -65,6 +65,9 @@ list(APPEND CMAKE_MODULE_PATH ${ZDOCS_CMAKE_DIR})
 #   ZDOCS_PROJECT_LOGO       (optional) logo for Doxygen pages.
 #   ZDOCS_DOXYGEN_EXTRA_CSS  (optional) brand stylesheets, appended after the
 #                            theme so they win.
+#   ZDOCS_SPHINX_EXTRA_CSS   (optional) stylesheets for every Sphinx document,
+#                            loaded after the engine's and the document's own,
+#                            so they win.
 #   ZDOCS_DOXYGEN_WARN_FAIL_PATTERNS
 #                            (optional) regexes; a stage-2 Doxygen warning
 #                            matching one fails that document's build. Defaults

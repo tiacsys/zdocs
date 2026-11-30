@@ -58,6 +58,19 @@ def _env_path(name):
     return Path(value).resolve() if value else None
 
 
+
+def extra_css_files():
+    """The stylesheets of ZDOCS_SPHINX_EXTRA_CSS (absolute paths joined with
+    "|"), as paths. A file that does not exist is an error: a missing style
+    would go unnoticed."""
+    value = os.environ.get("ZDOCS_SPHINX_EXTRA_CSS", "")
+    files = [Path(p) for p in value.split("|") if p]
+    for css in files:
+        if not css.is_file():
+            raise FileNotFoundError(f"ZDOCS_SPHINX_EXTRA_CSS: no file {css}")
+    return files
+
+
 def configure(
     namespace,
     doc_dir,
@@ -389,6 +402,13 @@ def configure(
         str(p) for p in (static_path or [])
     ]
     namespace["html_css_files"] = ["zdocs-sphinx.css", "zdocs-needs.css"] + list(css_files or [])
+    # The consumer's stylesheets for every document (ZDOCS_SPHINX_EXTRA_CSS,
+    # paths joined with "|"), last, so their rules win. Each file's folder
+    # becomes a static path (once).
+    for css in extra_css_files():
+        if str(css.parent) not in namespace["html_static_path"]:
+            namespace["html_static_path"].append(str(css.parent))
+        namespace["html_css_files"].append(css.name)
     if refs is not None:
         # Consumed by the cross-document navigation in the page template.
         namespace["html_context"] = {"reference_groups": refs.reference_groups}

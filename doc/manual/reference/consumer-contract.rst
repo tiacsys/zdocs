@@ -59,6 +59,13 @@ layout, not toggled from outside it.
    A list of stylesheet paths, appended to Doxygen's
    ``HTML_EXTRA_STYLESHEET`` after the engine's own theme — so your rules win.
 
+``ZDOCS_SPHINX_EXTRA_CSS``
+   A list of stylesheet paths, loaded by every Sphinx document after the
+   engine's stylesheets and the document's own ``css_files`` — so your rules
+   win. Use it for a style of the whole docset, for example of the roles; a
+   style of one document belongs in its ``conf.py`` (``static_path``,
+   ``css_files``). A path that does not exist fails the build.
+
 ``ZDOCS_DOXYGEN_WARN_FAIL_PATTERNS``
    A list of regular expressions. After each Doxygen document's stage-2 build,
    a warning line matching any of them fails that document's target; the full
