@@ -438,10 +438,18 @@ def _tag(repo_root, name, message):
 
 
 def _resolve(args):
-    """(doc_file, repo_root, identity) for args.document_id."""
+    """(doc_file, repo_root, identity) for args.document_id.
+
+    Also sets ``args.tag_prefix``: the document identifier its release tags
+    are named after — the registry entry's ``document_id:`` (e.g.
+    ``MDR.TF.01.07.02``), else the registry key (the short name, which stays
+    the scope of the commit subjects).
+    """
     registry_path = args.registry.resolve()
     data = _load_registry(registry_path)
     confdir = _confdir_for(registry_path, args.document_id, data)
+    meta = data.get("documents", {}).get(args.document_id) or {}
+    args.tag_prefix = meta.get("document_id") or args.document_id
     doc_file = _find_doc_control_file(confdir)
     repo_root = registry_path.parent
     identity = _git_identity(repo_root)
@@ -545,7 +553,7 @@ def cmd_approve(args):
     if not version:
         raise DocctlError(
             f"{doc_file} has no 'version' set — cannot create the release "
-            f"tag '{args.document_id}/<version>' without one"
+            f"tag '{args.tag_prefix}/<version>' without one"
         )
 
     approval_date = datetime.date.today().isoformat()
@@ -573,7 +581,7 @@ def cmd_approve(args):
         "Approved-by",
         on_behalf_of=identity if on_behalf else None,
     )
-    _tag(repo_root, f"{args.document_id}/{version}", subject)
+    _tag(repo_root, f"{args.tag_prefix}/{version}", subject)
 
 
 def _bump(version, major):
@@ -611,7 +619,7 @@ def cmd_bump_version(args):
     _remove_doc_control_fields(doc_file, {"author", "reviewed_by", "approved_by", "approval_date"})
 
     changelog_note = ""
-    old_tag = f"{args.document_id}/{old_version}"
+    old_tag = f"{args.tag_prefix}/{old_version}"
     if _git(["rev-parse", "--verify", "--quiet", old_tag], cwd=repo_root, check=False):
         rev_range = f"{old_tag}..HEAD"
         if _update_git_changelog_rev_list(doc_file, rev_range):

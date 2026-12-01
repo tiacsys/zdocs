@@ -208,6 +208,10 @@ def configure(
     # "Smith & Co", a document id with an underscore — and unescaped they are a
     # compile error at the very end of a long build, not a typo on a page.
     latex_files = [str(ZDOCS_DOC_DIR / "_latex" / "zdocs.sty")]
+    # The document identifier the title page, doc_control and the running
+    # header name: the registry's `document_id:` (e.g. MDR.TF.01.07.02), else
+    # the registry key — which stays the folder/build name (doc_id).
+    shown_doc_id = getattr(refs, "document_id", None) or doc_id
     # The PDFs of the set that this one links to: the title page names them.
     set_files = "".join(
         f"\\zdsetfile{{{latex_escape(name)}}}"
@@ -218,7 +222,7 @@ def configure(
         "\\zdsetup{"
         f"title={{{latex_escape(project)}}}, "
         f"version={{{latex_escape(version)}}}, "
-        f"docid={{{latex_escape(doc_id)}}}, "
+        f"docid={{{latex_escape(shown_doc_id)}}}, "
         f"footer={{Copyright {copyright_year} {latex_escape(holder)}}}, "
         f"set={{{set_files}}}"
         "}\n"
@@ -241,7 +245,7 @@ def configure(
             # field agrees with the id you type at `docctl author <id>` and
             # with the LaTeX running header above, instead of guessing from
             # whatever fragment the directive happens to sit in.
-            "zdocs_doc_id": doc_id,
+            "zdocs_doc_id": shown_doc_id,
             "author": author or project,
             "copyright": f"{copyright_year}, {holder}",
             "version": version,

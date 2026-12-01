@@ -237,8 +237,52 @@ def _validate_doxygen_tag(doc_id, meta, kind, doxygen_tag):
         )
 
 
+def document_id(doc_id, meta):
+    """The document identifier of registry entry ``doc_id``: its optional
+    ``document_id:`` (e.g. ``MDR.TF.01.07.02``), else the registry key.
+
+    The registry key is the document's short name (its folder, the scope of
+    its commits); the document identifier is what the title page, the PDF
+    and the release tags ``<document identifier>/<version>`` name — see
+    SOP-DOCCTL "Document Identification".
+    """
+    return meta.get("document_id") or doc_id
+
+
+def _validate_document_ids(documents):
+    """``document_id:`` is a string without whitespace, unique across the
+    registry, and equal to ``version_scope`` where both are set."""
+    seen = {}
+    for doc_id, meta in documents.items():
+        explicit = meta.get("document_id")
+        if explicit is not None:
+            if not isinstance(explicit, str) or not explicit or any(c.isspace() for c in explicit):
+                raise ValueError(
+                    f"docrefs: document '{doc_id}' has document_id {explicit!r}, "
+                    "which is not a non-empty string without whitespace"
+                )
+            scope = meta.get("version_scope")
+            if scope is not None and scope != explicit:
+                # docctl tags a release "<document_id>/<version>"; a different
+                # scope would never find those tags, so the shown version
+                # would silently stay a dev version.
+                raise ValueError(
+                    f"docrefs: document '{doc_id}' has document_id '{explicit}' "
+                    f"but version_scope '{scope}' — set version_scope to the "
+                    "document_id (its release tags are '<document_id>/<version>')"
+                )
+        effective = document_id(doc_id, meta)
+        if effective in seen:
+            raise ValueError(
+                f"docrefs: documents '{seen[effective]}' and '{doc_id}' have the "
+                f"same document identifier '{effective}'"
+            )
+        seen[effective] = doc_id
+
+
 def _validate(data):
     """Raise ``ValueError`` on any registry validation problem."""
+    _validate_document_ids(data.get("documents", {}))
     groups = data.get("groups")
     if not groups:
         raise ValueError(
@@ -772,6 +816,7 @@ class Refs:
         symbol_needs=None,
         doxygen_docs=None,
         pdf_peers=None,
+        document_id=None,
     ):
         self.reference_groups = reference_groups
         self.intersphinx_mapping = intersphinx_mapping
@@ -804,6 +849,9 @@ class Refs:
         #: build outside ``deploy/html`` (empty in HTML). ``pdf_links`` turns
         #: a link into such a peer into a link to its PDF.
         self.pdf_peers = pdf_peers or {}
+        #: This document's document identifier (``document_id:``, else its
+        #: registry key; ``None`` without a this_doc) — see `document_id`.
+        self.document_id = document_id
 
 
 def _resolve_external_url(url, external_base_url):
@@ -1150,6 +1198,7 @@ def load(this_doc=None, registry=None):
         symbol_needs=symbol_needs,
         doxygen_docs=doxygen_docs,
         pdf_peers=pdf_peers,
+        document_id=document_id(this_doc, this_meta) if this_doc else None,
     )
 
 
