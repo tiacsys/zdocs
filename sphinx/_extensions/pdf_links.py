@@ -5,7 +5,7 @@
 """Sphinx extension: the links of a PDF go into the PDF set, and none is dead.
 
 **Into the PDF set.** The PDFs of a document set go into one folder,
-``deploy/pdf``, as ``<title>_<version>.pdf`` (``docrefs.py pdf-deliver``). A
+``deploy/pdf``, as ``<identifier>_<alias>_<version>.pdf`` (``docrefs.py pdf-deliver``). A
 link to a page of a peer in the set (``<peer URL>/<page>.html#<anchor>``)
 becomes a link to the peer's PDF and the named destination of that label:
 ``<file>#<page>:<anchor>``, or ``<file>#<page>::doc`` for a page without an

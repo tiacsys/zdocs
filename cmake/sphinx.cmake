@@ -297,7 +297,7 @@ function(add_sphinx_target doc_name)
     set(builder_out_dir ${CMAKE_CURRENT_BINARY_DIR}/deploy/${builder_folder}/${doc_name})
     if(builder STREQUAL "latex")
       # The LaTeX build directory is a work area, not a deliverable: only its
-      # PDF goes into deploy/pdf, the PDF set, as <title>_<version>.pdf
+      # PDF goes into deploy/pdf, the PDF set, as <identifier>_<alias>_<version>.pdf
       # (docrefs.py pdf-deliver, below).
       set(builder_out_dir ${DOC_OUT_DIR}/latex)
     endif()

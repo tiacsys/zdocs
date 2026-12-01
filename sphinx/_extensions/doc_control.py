@@ -117,6 +117,10 @@ class DocCtrlDirective(Directive):
     def _add_missing_attributes(self, data):
 
         data["document_id"] = self._extract_document_id()
+        # The document alias (registry key), when it is a name of its own.
+        alias = self.state.document.settings.env.config.zdocs_doc_alias
+        if alias and alias != data["document_id"]:
+            data["document_alias"] = alias
         data["title"] = self._determine_doc_title()
 
         # Default the version to the document's git-tag-derived conf version
@@ -168,6 +172,7 @@ class DocCtrlDirective(Directive):
         # controlled output order
         order = [
             "document_id",
+            "document_alias",
             "title",
             "version",
             "owner",
@@ -383,6 +388,9 @@ def setup(app):
     # zdocs_conf) leaves it at its default "", which _extract_document_id()
     # treats as "fall back to the docname basename" -- see decision 3.
     app.add_config_value("zdocs_doc_id", "", "env")
+    # The document alias (registry key); a "Document Alias" row when it differs
+    # from zdocs_doc_id. Empty when used standalone.
+    app.add_config_value("zdocs_doc_alias", "", "env")
 
     # Release stage gate for `.. ifconfig:: releaselevel not in (...)` blocks.
     # Set as a plain variable in conf.py (see conf_common.configure()) — must

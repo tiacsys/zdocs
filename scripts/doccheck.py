@@ -15,7 +15,7 @@ Two failures this catches, both of which shipped silently before it existed:
 
   B. A link into the deploy tree points at a file that is not there.
 
-And one for the PDF set (deploy/pdf, one <title>_<version>.pdf per document):
+And one for the PDF set (deploy/pdf, one <identifier>_<alias>_<version>.pdf per document):
 
   C. A link from one PDF into another names a file that is not in the set,
      or a destination that the file does not have. A PDF is mailed and filed

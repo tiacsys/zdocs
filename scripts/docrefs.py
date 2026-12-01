@@ -43,6 +43,7 @@ import subprocess
 import sys
 import unicodedata
 from pathlib import Path
+from typing import NamedTuple
 from urllib.error import URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
@@ -237,29 +238,115 @@ def _validate_doxygen_tag(doc_id, meta, kind, doxygen_tag):
         )
 
 
-def document_id(doc_id, meta):
-    """The document identifier of registry entry ``doc_id``: its optional
-    ``document_id:`` (e.g. ``MDR.TF.01.07.02``), else the registry key.
+# -- Document identity: identifier, alias, version --------------------------
+#
+# Every document of a set has three names, and each has its own job
+# (doc/manual/explanation/document-identity.rst):
+#
+# - the document ALIAS is the registry key (``swrs``): short and memorable.
+#   It names the source folder, the build target, the deploy path and the
+#   scope of the commit subjects, ``docs(<alias>): ...``.
+# - the document IDENTIFIER is ``document_id:`` (``MDR.TF.01.07.02``), else
+#   the alias. It is authoritative: the title page, doc_control, the PDF and
+#   the release tags ``<identifier>/<version>`` name it.
+# - the document VERSION is what ``git describe`` makes of the release tags:
+#   ``1.0`` at a tag, ``1.0-3-g<sha>`` past it, ``-dirty`` with changes.
+#
+# A PDF carries all three in its file name: ``<identifier>_<alias>_<version>.pdf``.
 
-    The registry key is the document's short name (its folder, the scope of
-    its commits); the document identifier is what the title page, the PDF
-    and the release tags ``<document identifier>/<version>`` name — see
-    SOP-DOCCTL "Document Identification".
-    """
-    return meta.get("document_id") or doc_id
+#: An identifier or an alias: part of file names, git tag names and URLs.
+_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
+
+_REMOTE_KINDS = ("external", "sphinx-external", "doxygen-external")
+
+
+class DocumentIdentity(NamedTuple):
+    """The three names of a document (see `identity`)."""
+
+    identifier: str
+    alias: str
+    version: str
+
+
+def document_alias(alias, meta=None):
+    """The document alias of registry entry ``alias``: the registry key itself.
+
+    A function anyway, so that the code says which of the three names it
+    means where it uses one."""
+    return alias
+
+
+def document_id(alias, meta):
+    """The document identifier of registry entry ``alias``: its optional
+    ``document_id:`` (e.g. ``MDR.TF.01.07.02``), else the alias."""
+    return meta.get("document_id") or alias
+
+
+def version_scope(alias, meta):
+    """The git-tag namespace of the document's version: ``version_scope:``,
+    else the document identifier — its release tags are
+    ``<identifier>/<version>`` (``docctl approve``). ``None`` for a document
+    whose version comes from elsewhere (``version_project:``) or that is
+    not built here (a remote kind)."""
+    scope = meta.get("version_scope")
+    if scope is not None:
+        return scope
+    if meta.get("version_project") or meta.get("kind") in _REMOTE_KINDS:
+        return None
+    return document_id(alias, meta)
+
+
+def document_version(alias, meta, repo_root=None, west=None):
+    """The document version of registry entry ``alias`` (`resolve_version`
+    of its `version_scope` or ``version_project:``)."""
+    return resolve_version(
+        scope=version_scope(alias, meta),
+        project=meta.get("version_project"),
+        repo_root=repo_root,
+        west=west,
+    )
+
+
+def identity(alias, meta, repo_root=None, west=None):
+    """The `DocumentIdentity` of registry entry ``alias``."""
+    return DocumentIdentity(
+        document_id(alias, meta),
+        document_alias(alias, meta),
+        document_version(alias, meta, repo_root, west),
+    )
+
+
+def find_document(documents, name):
+    """The alias of the document that ``name`` names: its alias or its
+    document identifier. ``None`` if no document has that name; `_validate`
+    makes sure that no two documents share one."""
+    if name in documents:
+        return name
+    for alias, meta in documents.items():
+        if document_id(alias, meta) == name:
+            return alias
+    return None
 
 
 def _validate_document_ids(documents):
-    """``document_id:`` is a string without whitespace, unique across the
-    registry, and equal to ``version_scope`` where both are set."""
+    """Aliases and identifiers are names a file, a tag and a URL can carry;
+    each identifier names one document, and no name means two documents; a
+    ``version_scope`` next to a ``document_id`` is the same name."""
     seen = {}
-    for doc_id, meta in documents.items():
+    for alias, meta in documents.items():
+        if not isinstance(alias, str) or not _NAME_RE.match(alias) or ".." in alias:
+            raise ValueError(
+                f"docrefs: document alias {alias!r} may contain only letters, "
+                "digits, '.', '_' and '-', and must start and end with a letter "
+                "or digit (it is part of file names, tags and URLs)"
+            )
         explicit = meta.get("document_id")
         if explicit is not None:
-            if not isinstance(explicit, str) or not explicit or any(c.isspace() for c in explicit):
+            if not isinstance(explicit, str) or not _NAME_RE.match(explicit) or ".." in explicit:
                 raise ValueError(
-                    f"docrefs: document '{doc_id}' has document_id {explicit!r}, "
-                    "which is not a non-empty string without whitespace"
+                    f"docrefs: document '{alias}' has document_id {explicit!r}, "
+                    "which is not a name of letters, digits, '.', '_' and '-' "
+                    "that starts and ends with a letter or digit"
                 )
             scope = meta.get("version_scope")
             if scope is not None and scope != explicit:
@@ -267,17 +354,26 @@ def _validate_document_ids(documents):
                 # scope would never find those tags, so the shown version
                 # would silently stay a dev version.
                 raise ValueError(
-                    f"docrefs: document '{doc_id}' has document_id '{explicit}' "
-                    f"but version_scope '{scope}' — set version_scope to the "
-                    "document_id (its release tags are '<document_id>/<version>')"
+                    f"docrefs: document '{alias}' has document_id '{explicit}' "
+                    f"but version_scope '{scope}' — drop version_scope (it "
+                    "defaults to the document_id: its release tags are "
+                    "'<document_id>/<version>')"
                 )
-        effective = document_id(doc_id, meta)
+        effective = document_id(alias, meta)
         if effective in seen:
             raise ValueError(
-                f"docrefs: documents '{seen[effective]}' and '{doc_id}' have the "
+                f"docrefs: documents '{seen[effective]}' and '{alias}' have the "
                 f"same document identifier '{effective}'"
             )
-        seen[effective] = doc_id
+        seen[effective] = alias
+    # An alias may not be another document's identifier: docctl takes either.
+    for alias in documents:
+        owner = seen.get(alias)
+        if owner is not None and owner != alias:
+            raise ValueError(
+                f"docrefs: '{alias}' is the alias of one document and the "
+                f"document identifier of '{owner}' — a name must mean one document"
+            )
 
 
 def _validate(data):
@@ -461,18 +557,18 @@ def _validate(data):
 
     # -- The PDF set: one file name per document ------------------------------
     #
-    # The PDFs go into one folder as <title>_<version>.pdf (pdf_file_name). Two
-    # documents with the same title part would share a name, and one PDF would
-    # replace the other.
-    by_title = {}
+    # The PDFs go into one folder as <identifier>_<alias>_<version>.pdf
+    # (pdf_file_name). Two documents with the same <identifier>_<alias> part
+    # would share a name, and one PDF would replace the other.
+    by_stem = {}
     for doc_id, meta in data.get("documents", {}).items():
         if meta.get("kind", "sphinx") == "sphinx" and "latex" in meta.get("builders", []):
-            by_title.setdefault(pdf_title_part(meta.get("title") or doc_id), []).append(doc_id)
-    clash = {part: ids for part, ids in by_title.items() if len(ids) > 1}
+            by_stem.setdefault(pdf_stem(doc_id, meta), []).append(doc_id)
+    clash = {stem: ids for stem, ids in by_stem.items() if len(ids) > 1}
     if clash:
         raise ValueError(
-            f"docrefs: documents with a 'latex' builder have the same title in "
-            f"their PDF file name ({clash}) — give each its own 'title:'"
+            f"docrefs: documents with a 'latex' builder have the same PDF file "
+            f"name ({clash}) — <document identifier>_<alias> must differ"
         )
 
 
@@ -735,40 +831,56 @@ def _file_part(text, keep):
     return re.sub(r"-{2,}", "-", text).strip("-")
 
 
-def pdf_title_part(title):
-    """The title part of a PDF's file name: ``Requirement Specification`` ->
-    ``Requirement-Specification``. It has no ``_``, so ``<title part>_`` starts
-    the names of this document's PDFs only."""
-    return _file_part(title, ".")
+def pdf_stem(alias, meta):
+    """The PDF file name of a document without its version:
+    ``<identifier>_<alias>`` (``MDR.TF.01.07.02_swrs``), or only the alias
+    if the document has no identifier of its own."""
+    ident = _file_part(document_id(alias, meta), "._")
+    alias = _file_part(document_alias(alias, meta), "._")
+    return alias if ident == alias else f"{ident}_{alias}"
 
 
-def pdf_file_name(title, version):
-    """The file name of a document's PDF in the PDF set: ``<title>_<version>.pdf``,
-    e.g. ``Requirement-Specification_1.2.pdf``."""
-    return f"{pdf_title_part(title)}_{_file_part(version, '.+')}.pdf"
+def _pdf_version_part(version):
+    """The version as the last part of a PDF file name: no ``_`` in it, so the
+    part after the last ``_`` of a name is always the version."""
+    return _file_part(version, ".+")
+
+
+def pdf_file_name(alias, meta, version):
+    """The file name of a document's PDF in the PDF set:
+    ``<identifier>_<alias>_<version>.pdf``, e.g.
+    ``MDR.TF.01.07.02_swrs_1.2.pdf``; ``<alias>_<version>.pdf`` if the
+    document has no identifier of its own (`pdf_stem`).
+
+    The identifier sorts the set in the order of the file it belongs to; the
+    alias says which document it is at a glance; the version tells two
+    editions apart. The title is not part of it: titles are edited, and each
+    edit would rename the file and break the links into it."""
+    return f"{pdf_stem(alias, meta)}_{_pdf_version_part(version)}.pdf"
 
 
 def pdf_files(documents, repo_root=None):
-    """``{doc id: PDF file name}`` of each document of the set with a ``latex`` builder.
+    """``{alias: PDF file name}`` of each document of the set with a ``latex`` builder.
 
-    The version is the one the document shows (`resolve_version`, its
-    ``version_scope`` in ``repo_root``), so a document's PDF and the links of
-    its peers into it name the same file. `_validate` rejects two documents
-    with the same title part.
+    The version is the one the document shows (`document_version` in
+    ``repo_root``), so a document's PDF and the links of its peers into it
+    name the same file. `_validate` rejects two documents with the same
+    `pdf_stem`.
     """
     files = {}
     for doc_id, meta in documents.items():
         if meta.get("kind", "sphinx") != "sphinx" or "latex" not in meta.get("builders", []):
             continue
-        version = resolve_version(scope=meta.get("version_scope"), repo_root=repo_root)
-        files[doc_id] = pdf_file_name(meta.get("title") or doc_id, version)
+        version = resolve_version(scope=version_scope(doc_id, meta), repo_root=repo_root)
+        files[doc_id] = pdf_file_name(doc_id, meta, version)
     return files
 
 
 def _pdf_meta(doc_id, registry):
     """The registry entry of ``doc_id`` as `pdf_files` reads it; without a
-    registry (a standalone add_sphinx_target), the doc id is the title."""
-    meta = dict(_registry(registry)["documents"][doc_id]) if registry else {"title": doc_id}
+    registry (a standalone add_sphinx_target), the doc id is the alias and
+    the identifier."""
+    meta = dict(_registry(registry)["documents"][doc_id]) if registry else {}
     meta.setdefault("builders", ["latex"])
     if "latex" not in meta["builders"]:
         meta["builders"] = [*meta["builders"], "latex"]
@@ -778,9 +890,11 @@ def _pdf_meta(doc_id, registry):
 def remove_pdfs(doc_id, pdf_dir, registry=None, keep=None):
     """Remove the PDFs of ``doc_id`` from ``pdf_dir``, but not ``keep`` (a file name)."""
     meta = _pdf_meta(doc_id, registry)
-    prefix = f"{pdf_title_part(meta.get('title') or doc_id)}_"
-    for old in Path(pdf_dir).glob(f"{prefix}*.pdf"):
-        if old.name != keep:
+    # <stem>_<version>.pdf, the version without "_": the PDFs of a document
+    # whose stem is "<this stem>_<more>" are not this document's.
+    name_re = re.compile(re.escape(pdf_stem(doc_id, meta)) + r"_[^_]+\.pdf")
+    for old in Path(pdf_dir).glob("*.pdf"):
+        if name_re.fullmatch(old.name) and old.name != keep:
             old.unlink()
 
 
@@ -817,6 +931,7 @@ class Refs:
         doxygen_docs=None,
         pdf_peers=None,
         document_id=None,
+        document_alias=None,
     ):
         self.reference_groups = reference_groups
         self.intersphinx_mapping = intersphinx_mapping
@@ -850,8 +965,11 @@ class Refs:
         #: a link into such a peer into a link to its PDF.
         self.pdf_peers = pdf_peers or {}
         #: This document's document identifier (``document_id:``, else its
-        #: registry key; ``None`` without a this_doc) — see `document_id`.
+        #: alias; ``None`` without a this_doc) — see `document_id`.
         self.document_id = document_id
+        #: This document's document alias, its registry key (``None``
+        #: without a this_doc) — see `document_alias`.
+        self.document_alias = document_alias
 
 
 def _resolve_external_url(url, external_base_url):
@@ -1123,12 +1241,13 @@ def load(this_doc=None, registry=None):
                     }
                 )
 
-    # The current document's own version source (e.g. scope "docs/swrs" or a
-    # west project name), used by conf_common / the version CLI to derive its
-    # displayed version. this_doc is excluded from the link structures above,
-    # but reading its own meta here is fine.
+    # The current document's own version source (its scope — by default its
+    # document identifier, see `version_scope` — or a west project name), used
+    # by conf_common / the version CLI to derive its displayed version.
+    # this_doc is excluded from the link structures above, but reading its own
+    # meta here is fine.
     this_meta = documents.get(this_doc, {})
-    version_scope = this_meta.get("version_scope")
+    this_scope = version_scope(this_doc, this_meta) if this_doc else None
     version_project = this_meta.get("version_project")
 
     # This document's own testmodule: block (step 27), resolved from the
@@ -1190,7 +1309,7 @@ def load(this_doc=None, registry=None):
         intersphinx_mapping,
         needs_external_needs,
         doxylink,
-        version_scope,
+        this_scope,
         version_project,
         rel_urls=rel_urls,
         deploy_dirs=deploy_dirs,
@@ -1199,6 +1318,7 @@ def load(this_doc=None, registry=None):
         doxygen_docs=doxygen_docs,
         pdf_peers=pdf_peers,
         document_id=document_id(this_doc, this_meta) if this_doc else None,
+        document_alias=document_alias(this_doc, this_meta) if this_doc else None,
     )
 
 
@@ -1617,10 +1737,12 @@ def _cli(argv=None):
 
     p_pdf = sub.add_parser(
         "pdf-deliver",
-        help="copy a document's PDF into the PDF set as <title>_<version>.pdf",
+        help="copy a document's PDF into the PDF set as "
+        "<identifier>_<alias>_<version>.pdf",
         description="Copy latexmk's PDF of a document into the PDF set folder "
-        "(deploy/pdf) under the name its peers link to, <title>_<version>.pdf, "
-        "and remove the other versions of this document's PDF there.",
+        "(deploy/pdf) under the name its peers link to, "
+        "<identifier>_<alias>_<version>.pdf, and remove the other versions of "
+        "this document's PDF there.",
     )
     p_pdf.add_argument("doc_id", help="registry id of the document")
     p_pdf.add_argument("pdf", help="the PDF that latexmk wrote")
@@ -1646,7 +1768,7 @@ def _cli(argv=None):
         "(a west project's own git describe).",
     )
     p_version.add_argument(
-        "doc_id", help="registry id of this document, taken verbatim, e.g. widget"
+        "doc_id", help="alias (registry id) or identifier of the document, e.g. widget"
     )
     p_version.add_argument(
         "--registry",
@@ -1663,6 +1785,27 @@ def _cli(argv=None):
     p_version.add_argument(
         "--west", metavar="DIR", default=None, help="west workspace topdir (for version_project)"
     )
+
+    p_identity = sub.add_parser(
+        "identity",
+        help="print a document's identifier, alias and version",
+        description="Print the three names of a document: its document "
+        "identifier, its document alias (registry key) and its document "
+        "version, and the release tags its version comes from.",
+    )
+    p_identity.add_argument("name", help="the document's alias or identifier")
+    p_identity.add_argument(
+        "--registry", metavar="documents.yaml", required=True,
+        help="path to the document registry (documents.yaml)",
+    )
+    p_identity.add_argument(
+        "--repo-root", metavar="DIR", default=None,
+        help="path to the consuming project's git root (for the version)",
+    )
+    p_identity.add_argument(
+        "--west", metavar="DIR", default=None, help="west workspace topdir (for version_project)"
+    )
+    p_identity.add_argument("--json", action="store_true", help="print it as JSON")
 
     args = parser.parse_args(argv)
 
@@ -1688,14 +1831,27 @@ def _cli(argv=None):
     elif args.command == "pdf-remove":
         remove_pdfs(args.doc_id, args.pdf_dir, args.registry or None)
     elif args.command == "version":
-        meta = _registry(args.registry)["documents"].get(args.doc_id, {})
-        ver = resolve_version(
-            scope=meta.get("version_scope"),
-            project=meta.get("version_project"),
-            repo_root=args.repo_root,
-            west=args.west,
+        documents = _registry(args.registry)["documents"]
+        alias = find_document(documents, args.doc_id) or args.doc_id
+        sys.stdout.write(
+            document_version(alias, documents.get(alias, {}), args.repo_root, args.west)
         )
-        sys.stdout.write(ver)
+    elif args.command == "identity":
+        documents = _registry(args.registry)["documents"]
+        alias = find_document(documents, args.name)
+        if alias is None:
+            sys.exit(f"docrefs: no document has the alias or identifier '{args.name}'")
+        ident = identity(alias, documents[alias], args.repo_root, args.west)
+        if args.json:
+            sys.stdout.write(json.dumps(ident._asdict()) + "\n")
+        else:
+            scope = version_scope(alias, documents[alias])
+            sys.stdout.write(
+                f"identifier  {ident.identifier}\n"
+                f"alias       {ident.alias}\n"
+                f"version     {ident.version}\n"
+                f"tags        {scope + '/<version>' if scope else '-'}\n"
+            )
 
 
 if __name__ == "__main__":

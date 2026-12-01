@@ -20,7 +20,9 @@
 %   title     the running header, left (default: the document title)
 %   version   the running header, right (default: the document version)
 %   footer    the running footer, left (default: Copyright <year> <holder>)
-%   docid     the document ID in the registry (title page)
+%   docid     the document identifier (title page, PDF properties)
+%   alias     the document alias, its registry key (title page, PDF
+%             properties; not shown if it is the identifier)
 %   set       the PDFs of the set that this one links to, each as
 %             \zdsetfile{<file name>} (title page)
 %
@@ -50,11 +52,13 @@
 \def\zd@version{}
 \def\zd@footer{}
 \def\zd@docid{}
+\def\zd@alias{}
 \def\zd@set{}
 \define@key{zd}{title}{\def\zd@title{#1}}
 \define@key{zd}{version}{\def\zd@version{#1}}
 \define@key{zd}{footer}{\def\zd@footer{#1}}
 \define@key{zd}{docid}{\def\zd@docid{#1}}
+\define@key{zd}{alias}{\def\zd@alias{#1}}
 \define@key{zd}{set}{\def\zd@set{#1}}
 \newcommand{\zdsetup}[1]{\setkeys{zd}{#1}}
 
@@ -102,16 +106,22 @@
 
 % -- Title page ------------------------------------------------------------------
 %
-% The title and the version, then the data of the document: ID, date, author. If the
-% PDF links to other PDFs of its set, the title page names their files: the
-% links work only while the files are in one folder.
+% The title and the version, then the data of the document: identifier, alias,
+% date, author. If the PDF links to other PDFs of its set, the title page names
+% their files: the links work only while the files are in one folder.
 %
 % Like Sphinx's own \sphinxmaketitle (sphinxmanual.cls): the PDF information
-% (title, author), and no page anchor on the title page.
+% (title, author), and no page anchor on the title page. The PDF information
+% also names the document's identity (subject, keywords), so a copy that was
+% renamed can still be told by its properties.
 
 \definecolor{zdTitleRule}{gray}{0.25}
 
 \newcommand{\zdsetfile}[1]{\item[]\texttt{#1}}
+
+% #1 if the alias is set and differs from the identifier.
+\newcommand{\zd@ifalias}[1]{%
+  \ifx\zd@alias\@empty\else\ifx\zd@alias\zd@docid\else#1\fi\fi}
 
 \newcommand{\zd@titlerow}[2]{%
   \if\relax\detokenize{#2}\relax\else
@@ -128,6 +138,11 @@
       \def\endgraf{ }\def\and{\& }%
       \pdfstringdefDisableCommands{\def\\{, }}%
       \hypersetup{pdfauthor={\@author}, pdftitle={\@title}}%
+      \ifx\zd@docid\@empty\else
+        \hypersetup{%
+          pdfsubject={\zd@docid\zd@ifalias{ (\zd@alias)}, version \zd@version},
+          pdfkeywords={\zd@docid\zd@ifalias{, \zd@alias}, \zd@version}}%
+      \fi
     \endgroup
     \raggedright
     \vspace*{0.12\textheight}%
@@ -141,6 +156,7 @@
     \vspace{2\baselineskip}%
     \begin{tabular}{@{}l@{\hspace{2em}}l@{}}
       \zd@titlerow{Document}{\zd@docid}%
+      \zd@ifalias{\zd@titlerow{Alias}{\zd@alias}}%
       \zd@titlerow{Date}{\@date}%
       \zd@titlerow{Author}{\@author}%
     \end{tabular}\par

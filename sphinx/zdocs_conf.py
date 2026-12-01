@@ -208,10 +208,12 @@ def configure(
     # "Smith & Co", a document id with an underscore — and unescaped they are a
     # compile error at the very end of a long build, not a typo on a page.
     latex_files = [str(ZDOCS_DOC_DIR / "_latex" / "zdocs.sty")]
-    # The document identifier the title page, doc_control and the running
-    # header name: the registry's `document_id:` (e.g. MDR.TF.01.07.02), else
-    # the registry key — which stays the folder/build name (doc_id).
+    # The document's identity (docrefs "Document identity"): its identifier,
+    # the registry's `document_id:` (e.g. MDR.TF.01.07.02) that the title
+    # page, doc_control and the PDF properties name, else its alias; and its
+    # alias, the registry key (e.g. swrs) — the folder/build name, doc_id.
     shown_doc_id = getattr(refs, "document_id", None) or doc_id
+    doc_alias = getattr(refs, "document_alias", None) or doc_id
     # The PDFs of the set that this one links to: the title page names them.
     set_files = "".join(
         f"\\zdsetfile{{{latex_escape(name)}}}"
@@ -223,6 +225,7 @@ def configure(
         f"title={{{latex_escape(project)}}}, "
         f"version={{{latex_escape(version)}}}, "
         f"docid={{{latex_escape(shown_doc_id)}}}, "
+        f"alias={{{latex_escape(doc_alias)}}}, "
         f"footer={{Copyright {copyright_year} {latex_escape(holder)}}}, "
         f"set={{{set_files}}}"
         "}\n"
@@ -240,12 +243,15 @@ def configure(
         {
             # -- Project information ----------------------------------------
             "project": project,
-            # The document's registry id, exposed to doc_control (which has
-            # no other engine-side way to learn it) so its `Document Id`
-            # field agrees with the id you type at `docctl author <id>` and
-            # with the LaTeX running header above, instead of guessing from
-            # whatever fragment the directive happens to sit in.
+            # The document's identifier and alias, exposed to doc_control
+            # (which has no other engine-side way to learn them) so its
+            # `Document Id` / `Document Alias` fields agree with the names you
+            # type at `docctl author <name>` and with the PDF's title page,
+            # instead of guessing from whatever fragment the directive happens
+            # to sit in. zdocs_doc_alias is also the key of this document in
+            # the registry, for a consumer's conf.py.
             "zdocs_doc_id": shown_doc_id,
+            "zdocs_doc_alias": doc_alias,
             "author": author or project,
             "copyright": f"{copyright_year}, {holder}",
             "version": version,
@@ -342,7 +348,7 @@ def configure(
                 # destlabel: each LaTeX label (Sphinx writes one per need,
                 # section and page, "<page>:<anchor>") is also a named
                 # destination of that name. A PDF of the set links into
-                # this one by it (pdf_links): <title>_<version>.pdf#<page>:<anchor>.
+                # this one by it (pdf_links): <identifier>_<alias>_<version>.pdf#<page>:<anchor>.
                 "passoptionstopackages": r"\PassOptionsToPackage{destlabel}{hyperref}",
                 # No chapter heading style: the top level is \\section, and
                 # zdocs.sty gives the contents their own heading.
