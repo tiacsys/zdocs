@@ -27,6 +27,11 @@ What it does
 - **Requirements and tests.** sphinx-needs traceability, test specifications
   rendered from annotated ztest sources, and test reports correlated from
   Twister output — under the project's own vocabulary, not the engine's.
+- **Document identity.** Every document has an identifier (``MDR.TF.01.07.02``,
+  cited by audits and indexes), an alias (``swrs``, used by people, folders and
+  commits) and a version derived from its release tags. Title page, PDF file
+  name (``MDR.TF.01.07.02_swrs_1.2.pdf``), release tags and ``docctl`` all use
+  the right one.
 - **Publishable and checkable.** Output is organised by builder, and an
   integrity gate fails a build whose cross-references have silently degraded to
   plain text.

@@ -15,6 +15,7 @@ dated, with the situation that forced it.
 
    architecture/index
    the-registry
+   document-identity
    deploy-layout
    remote-documents
    testmodule-and-twister

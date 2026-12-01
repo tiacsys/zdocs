@@ -34,13 +34,18 @@ Distributing a PDF
 ---------------------
 
 The PDF of each document with the ``latex`` builder lands in the PDF set,
-``deploy/pdf``, as ``<title>_<version>.pdf``: the registry ``title:`` with
-white space as ``-``, and the version the document shows. For example::
+``deploy/pdf``, as ``<identifier>_<alias>_<version>.pdf``: the document's
+identifier (``document_id:``), its alias (registry key) and the version it
+shows (:doc:`../explanation/document-identity`). A document without a
+``document_id:`` is ``<alias>_<version>.pdf``. For example::
 
    deploy/pdf/
-     Requirement-Specification_1.2.pdf
-     Test-Specification_1.2.pdf
-     Test-Report_1.2.pdf
+     MDR.TF.01.07.02_swrs_1.2.pdf
+     MDR.TF.01.07.06_swts_1.2.pdf
+     MDR.TF.01.07.07_test-report_1.2.pdf
+
+A file listing sorts them by identifier. Retitling a document does not rename
+its PDF; a new version does.
 
 The LaTeX build directory (the .tex, the auxiliary files) is a work area at
 ``<build>/<document>/latex`` and is not part of the deploy tree.

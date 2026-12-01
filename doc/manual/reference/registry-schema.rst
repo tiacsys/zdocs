@@ -83,7 +83,9 @@ Top level
 ``docs_root``
    Default ``"docs"``. **Read only by** ``docctl.py``, to resolve a document's
    source directory as ``<registry dir>/<docs_root>/<group dir>/<document
-   id>`` when locating its ``.. doc_control::`` block (:doc:`cli`). Neither
+   alias>`` when locating its ``.. doc_control::`` block (:doc:`cli`), for a
+   document without ``doc_dir:`` (with one, ``docctl`` reads the sources
+   where ``doc_dir:`` says, as the build does). Neither
    ``docrefs.py`` nor any CMake module reads this key at all — it has no
    effect on where Sphinx or Doxygen look for a document's sources; that is
    entirely ``doc_dir:`` (below) and the ``add_sphinx_target``/
@@ -118,17 +120,18 @@ Each entry in ``groups:``:
 
 ``dir``
    A subdirectory name, read only by ``docctl.py`` as the middle segment of
-   the ``docs_root``-based path above. No sample or fixture in this repository
-   sets it — every registry either omits it (empty middle segment) or does not
-   use ``docctl`` at all, so this field's behaviour beyond the default is
-   documented but unexercised.
+   the ``docs_root``-based path above (unit test:
+   ``test_docctl_identity.py``).
 
 .. _registry-documents:
 
 Documents
 ---------
 
-Each entry in ``documents:``, keyed by its id:
+Each entry in ``documents:``, keyed by its id — the :term:`document alias`.
+The alias is made of letters, digits, ``.``, ``_`` and ``-``, starts and ends
+with a letter or digit, and has no ``..``: it is part of folder names, file
+names, tags and URLs (:doc:`../explanation/document-identity`).
 
 ``group`` (required)
    Must name a declared group id.
@@ -140,10 +143,19 @@ Each entry in ``documents:``, keyed by its id:
 
 ``title``
    Shown in navigation and as the Sphinx project title (``html_title``). Falls
-   back to the bare id if omitted. For a document with the ``latex`` builder,
-   it also names the PDF in the PDF set: ``<title>_<version>.pdf``, white space
-   as ``-`` (:doc:`../explanation/decisions/0013-linked-pdf-set`). Two such
-   documents whose titles give the same name are a configure-time error.
+   back to the bare id if omitted. Not part of the PDF's file name
+   (:doc:`../explanation/decisions/0015-pdf-names-from-document-identity`).
+
+``document_id``
+   The :term:`document identifier`, e.g. ``MDR.TF.01.07.02``; defaults to the
+   alias. Named by the doc_control table, the PDF title page and properties,
+   the PDF file name ``<identifier>_<alias>_<version>.pdf`` and the release
+   tags ``<identifier>/<version>`` (``docctl approve``). Same characters as an
+   alias. Configure-time errors: an identifier used by two documents, an
+   identifier that is another document's alias, a ``version_scope`` other than
+   the identifier, and two documents with a PDF whose
+   ``<identifier>_<alias>`` is the same. See
+   :doc:`../explanation/document-identity`.
 
 ``prefix``
    The document's cross-reference :term:`prefix`. Defaults to the id with
@@ -172,9 +184,13 @@ Each entry in ``documents:``, keyed by its id:
    one, but are not the same thing by definition.
 
 ``version_scope``
-   A git-tag namespace (e.g. ``"widget"``, matched as ``<scope>/v*`` in the
-   consuming repository, then stripped for display — ``widget/v2.3`` renders
-   as ``v2.3``). Exercised throughout this repository's samples and fixtures.
+   A git-tag namespace (e.g. ``"widget"``, matched as ``<scope>/*`` in the
+   consuming repository, then stripped for display — ``widget/2.3`` renders
+   as ``2.3``); ``"/"`` matches every tag. Defaults to the
+   :term:`document identifier` — the namespace of the release tags
+   ``docctl approve`` creates — unless the document sets
+   ``version_project:`` or is a remote kind. Next to a ``document_id:`` it may
+   only repeat it, so leave it out there.
 
 ``version_project``
    An alternative to ``version_scope``: a west project name, whose own tags are

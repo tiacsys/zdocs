@@ -15,6 +15,24 @@ carries nuance, this entry is the place that carries it: other pages use
       declared as remote; either way it is navigable and, usually,
       cross-referenceable.
 
+   document identifier
+      The authoritative name of a :term:`document`, e.g. ``MDR.TF.01.07.02``:
+      the registry's ``document_id:``, else the :term:`document alias`. Named
+      by the document itself, its PDF and its release tags
+      ``<identifier>/<version>``. See
+      :doc:`../explanation/document-identity`.
+
+   document alias
+      The short, memorable name of a :term:`document`, e.g. ``swrs``: its key
+      in the :term:`registry`. Names its folder, build target, deploy path and
+      commit scope. See :doc:`../explanation/document-identity`.
+
+   document version
+      The edition of a :term:`document`, derived by ``git describe`` from its
+      release tags ``<identifier>/<version>``: ``1.2`` at a tag,
+      ``1.2-3-g<sha>`` past it, ``-dirty`` with uncommitted changes. See
+      :doc:`../explanation/document-identity`.
+
    document set
       Every document declared in one registry, built together. Cross-references
       resolve within a set; the set is what the :term:`deploy tree` contains

@@ -1,8 +1,8 @@
 Command-line tools
 ===================
 
-Two standalone scripts under ``scripts/``, run directly with ``python3``, not
-installed as console entry points — there is no packaging for either
+Standalone scripts under ``scripts/``, run directly with ``python3``, not
+installed as console entry points — there is no packaging for any
 (:doc:`../explanation/documentation-guidelines` — this docset's own
 ``README.rst`` is the same way). Both take ``--registry`` explicitly rather
 than defaulting to one, since these scripts ship with the engine, which has no
@@ -20,32 +20,48 @@ Drives the author → review → approve lifecycle of a ``.. doc_control::`` blo
 with your own git identity (``git config user.name``/``user.email``). Source:
 :external+zdocs-api:py:mod:`docctl`.
 
-``list``
-   Print every document id that the other subcommands can actually operate
-   on — one resolving to a source directory containing exactly one
+``<document>`` is either name of a document: its :term:`document alias`
+(``swrs``) or its :term:`document identifier` (``MDR.TF.01.07.02``). Commit
+subjects name the alias, ``docs(<alias>): <Action> version <version>``;
+release tags name the identifier, ``<identifier>/<version>``
+(:doc:`../explanation/document-identity`). The document's sources are found at
+its ``doc_dir:`` (relative to the registry), else at
+``<docs_root>/<group dir>/<alias>``.
+
+``list [--long]``
+   Print the alias of every document that the other subcommands can actually
+   operate on — one resolving to a source directory containing exactly one
    ``.. doc_control::`` directive. A registry entry with no such directive, an
    unresolvable ``doc_dir``, or more than one directive in its top-level files
-   is silently excluded from this list, not reported as an error.
+   is silently excluded from this list, not reported as an error. ``--long``
+   prints a table of identifier, alias and version, sorted by identifier:
 
-``author <document-id> [--version VERSION]``
+   .. code-block:: text
+
+      IDENTIFIER       ALIAS  VERSION
+      MDR.TF.01.07.01  swdp   1.0
+      MDR.TF.01.07.02  swrs   1.1-4-g3e2a9c1
+
+``author <document> [--version VERSION]``
    Sets ``:author:`` to your git identity and commits
    (``Signed-off-by:`` only). ``--version`` also overwrites ``:version:``.
 
-``review <document-id> [--force]``
+``review <document> [--force]``
    Requires ``author`` to have already run. Refuses if the commit that set
    ``:author:`` (found via ``git blame``) has the same committer email as you
    — a reviewer must be a different person — unless ``--force``. Commits with
    a ``Reviewed-by:`` trailer in addition to ``Signed-off-by:``.
 
-``approve <document-id> [--effective-date YYYY-MM-DD] [--force]``
+``approve <document> [--effective-date YYYY-MM-DD] [--force]``
    Requires ``reviewed_by`` to be set **and backed by a real commit** (not an
    uncommitted edit), unless ``--force``. Sets ``:approved_by:`` and
    ``:approval_date:`` (today), commits with an ``Approved-by:`` trailer, and
-   creates a signed git tag ``<document-id>/<version>`` — the same
-   ``<id>/*`` pattern :external+zdocs-api:py:func:`docrefs.resolve_version`
-   matches against for the sidebar version.
+   creates a signed git tag ``<identifier>/<version>`` — the same
+   ``<identifier>/*`` pattern :external+zdocs-api:py:func:`docrefs.resolve_version`
+   matches against for the sidebar version (the document's ``version_scope``,
+   which defaults to the identifier).
 
-``bump-version <document-id> [--major | --minor]``
+``bump-version <document> [--major | --minor]``
    Starts a new version cycle on an already-released document: bumps
    ``:version:`` (``--minor`` is the default, ``x.Y`` → ``x.Y+1``; ``--major``
    is ``X.y`` → ``X+1.0``, and the current version must already be
@@ -66,6 +82,26 @@ unconfigured signing key is a hard failure here, not a silent skip, since this
 is a compliance action. On error, ``docctl`` prints ``docctl: error: ...`` to
 stderr and exits **1**; a successful run exits **0**. There is no dry-run
 mode.
+
+``docrefs.py identity`` — the names of a document
+------------------------------------------------------
+
+.. code-block:: console
+
+   $ python3 <zdocs>/scripts/docrefs.py identity MDR.TF.01.07.02 \
+       --registry documents.yaml --repo-root .
+   identifier  MDR.TF.01.07.02
+   alias       swrs
+   version     1.2
+   tags        MDR.TF.01.07.02/<version>
+
+Prints the :term:`document identifier`, :term:`document alias` and
+:term:`document version` of the document named by either name, and the tags
+its version comes from; ``--json`` prints
+``{"identifier": …, "alias": …, "version": …}`` for a script. ``--repo-root``
+is the repository whose tags give the version, ``--west`` the west workspace
+for a ``version_project:``. Exit code 1 if no document has that name. The
+other ``docrefs.py`` subcommands are called by the CMake build, not by hand.
 
 ``doccheck.py`` — cross-reference integrity gate
 ----------------------------------------------------

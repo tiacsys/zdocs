@@ -5,7 +5,9 @@ Status
 ------
 
 Accepted, 2026-10-14. Changes the ``deploy/pdf`` part of
-:doc:`0006-deploy-tree-by-builder`.
+:doc:`0006-deploy-tree-by-builder`. The file names were changed by
+:doc:`0015-pdf-names-from-document-identity`:
+``<identifier>_<alias>_<version>.pdf`` instead of ``<title>_<version>.pdf``.
 
 Context
 -------

@@ -11,8 +11,9 @@ organised by builder:
        manual/
        api/
        widget/      <- Doxygen documents are peers here
-     pdf/           <- the PDF set: one <title>_<version>.pdf per latex document
-       Handbook_1.4.pdf
+     pdf/           <- the PDF set: one <identifier>_<alias>_<version>.pdf
+       MDR.TF.01.07.02_swrs_1.2.pdf          per latex document
+       handbook_1.4.pdf
      xml/           <- Doxygen XML: machine input, never published
        widget/
 
