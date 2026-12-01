@@ -8,15 +8,18 @@
 ``.. doc_control::`` directive and committing the change with the caller's
 own git identity.
 
-    docctl list
-    docctl author <document-id> [--version VERSION]
-    docctl review <document-id> [--force] [--user NAME] [--email EMAIL]
-    docctl approve <document-id> [--effective-date YYYY-MM-DD] [--force]
-                                 [--user NAME] [--email EMAIL]
-    docctl bump-version <document-id> [--major | --minor]
+    docctl list [--long]
+    docctl author <document> [--version VERSION]
+    docctl review <document> [--force] [--user NAME] [--email EMAIL]
+    docctl approve <document> [--effective-date YYYY-MM-DD] [--force]
+                              [--user NAME] [--email EMAIL]
+    docctl bump-version <document> [--major | --minor]
 
-Documents are looked up by id in a ``documents.yaml`` registry (default:
-this repo's own ``doc/documents.yaml``, resolved relative to this script;
+``<document>`` is the document's alias (its key in the ``documents.yaml``
+registry given with ``--registry``, e.g. ``swrs``) or its document identifier
+(its ``document_id:``, e.g. ``MDR.TF.01.07.02``) — see "Document identity"
+in docrefs. The commit subjects name the alias, the release tags the
+identifier.
 
 All three subcommands:
   * take the caller's identity from ``git config user.name``/``user.email``
@@ -24,7 +27,7 @@ All three subcommands:
   * stage only the one file changed and commit it signed-off (``-s``) and
     GPG-signed (``-S``) — this is a controlled-document compliance action,
     so an unconfigured signing key is a hard failure, not a skip;
-  * commit with a subject line of "docs(<document-id>): <Action> version
+  * commit with a subject line of "docs(<alias>): <Action> version
     <version-no>" — the document's current version (or, for ``author``,
     the new ``--version`` if given), read from the directive before
     editing it.
@@ -42,9 +45,9 @@ ran and its commit succeeded. This enforces the author -> review -> approve
 order.
 
 ``approve`` additionally creates a signed tag (``git tag -s``) on the new
-commit, named ``<document-id>/<version>`` per SOP-DOCCTL's "Released
-Versions" — the same ``<document-id>/*`` scheme ``docrefs.resolve_version``
-matches against to render the sidebar's version.
+commit, named ``<identifier>/<version>`` per SOP-DOCCTL's "Released
+Versions" — the same ``<identifier>/*`` scheme ``docrefs.resolve_version``
+matches against to render the sidebar's version (``docrefs.version_scope``).
 
 ``review`` also refuses (segregation of duties — SOP-DOCCTL: "enforces that
 author is a different person than the reviewer") if the commit that set
@@ -76,12 +79,12 @@ version must already be ``major.minor``. It then, in one commit:
     them), so doc_control.py's own "not-authored-yet"/etc. placeholders
     take over until the new version is actually authored/reviewed/
     approved again;
-  * if a release tag ``<document-id>/<old-version>`` exists, points the
+  * if a release tag ``<identifier>/<old-version>`` exists, points the
     document's ``.. git_changelog::`` directive's ``:rev-list:`` at
-    ``<document-id>/<old-version>..HEAD``, so the rendered change history
+    ``<identifier>/<old-version>..HEAD``, so the rendered change history
     covers only this new version's commits instead of an arbitrary
     window of recent commits;
-  * commits with subject "docs(<document-id>): Bump version to
+  * commits with subject "docs(<alias>): Bump version to
     <new-version>" and a plain ``Signed-off-by:`` trailer (like
     ``author``).
 """
@@ -96,6 +99,9 @@ from pathlib import Path
 import yaml
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+
+import docrefs  # noqa: E402  (the document identity: alias, identifier, version)
 
 # No default registry: this script ships with the ENGINE, which has no documents
 # of its own. It used to default to `<script>/../doc/documents.yaml`, which was
@@ -126,13 +132,31 @@ def _load_registry(registry_path):
     return data
 
 
+def _alias_for(data, name):
+    """The alias of the document ``name`` names (its alias or identifier)."""
+    documents = data.get("documents", {})
+    alias = docrefs.find_document(documents, name)
+    if alias is None:
+        known = ", ".join(
+            alias if docrefs.document_id(alias, meta) == alias
+            else f"{alias} ({docrefs.document_id(alias, meta)})"
+            for alias, meta in sorted(documents.items())
+        )
+        raise DocctlError(f"Unknown document '{name}'. Known (alias (identifier)): {known}")
+    return alias
+
+
 def _confdir_for(registry_path, document_id, data):
+    """The source folder of the document with alias ``document_id``."""
     documents = data.get("documents", {})
     if document_id not in documents:
-        known = ", ".join(sorted(documents))
-        raise DocctlError(f"Unknown document-id '{document_id}'. Known ids: {known}")
+        _alias_for(data, document_id)  # raises with the list of known names
 
     meta = documents[document_id]
+    # `doc_dir:` relocates the sources, relative to the registry's folder — as
+    # add_docs_from_registry reads it.
+    if meta.get("doc_dir"):
+        return (registry_path.parent / meta["doc_dir"]).resolve()
     group_id = meta.get("group")
     group_dir = ""
     for g in data.get("groups", []):
@@ -440,16 +464,18 @@ def _tag(repo_root, name, message):
 def _resolve(args):
     """(doc_file, repo_root, identity) for args.document_id.
 
-    Also sets ``args.tag_prefix``: the document identifier its release tags
-    are named after — the registry entry's ``document_id:`` (e.g.
-    ``MDR.TF.01.07.02``), else the registry key (the short name, which stays
-    the scope of the commit subjects).
+    ``args.document_id`` may name the document by alias or identifier; it is
+    replaced by the alias, the scope of the commit subjects. Also sets
+    ``args.tag_prefix``: the document identifier its release tags
+    ``<identifier>/<version>`` are named after — the registry entry's
+    ``document_id:`` (e.g. ``MDR.TF.01.07.02``), else the alias.
     """
     registry_path = args.registry.resolve()
     data = _load_registry(registry_path)
+    args.document_id = _alias_for(data, args.document_id)
     confdir = _confdir_for(registry_path, args.document_id, data)
     meta = data.get("documents", {}).get(args.document_id) or {}
-    args.tag_prefix = meta.get("document_id") or args.document_id
+    args.tag_prefix = docrefs.document_id(args.document_id, meta)
     doc_file = _find_doc_control_file(confdir)
     repo_root = registry_path.parent
     identity = _git_identity(repo_root)
@@ -457,7 +483,7 @@ def _resolve(args):
 
 
 def _subject(action, document_id, version):
-    """Commit subject line: "docs(<document-id>): <Action> version <version>",
+    """Commit subject line: "docs(<alias>): <Action> version <version>",
     (if known) — e.g. "docs(sop-docctl): Approve version 1.0".
     """
     subject = f"docs({document_id}): {action}"
@@ -465,26 +491,43 @@ def _subject(action, document_id, version):
 
 
 def cmd_list(args):
-    """document-ids that author/review/approve can actually operate on —
-    i.e. resolve to a confdir containing exactly one ``.. doc_control::``
-    (see _find_doc_control_file). Registry entries that don't (missing
-    confdir, no directive, or an ambiguous multi-directive project) are
-    silently excluded: they aren't valid targets for the other subcommands.
+    """The documents author/review/approve can actually operate on — i.e.
+    resolve to a confdir containing exactly one ``.. doc_control::`` (see
+    _find_doc_control_file). Registry entries that don't (missing confdir,
+    no directive, or an ambiguous multi-directive project) are silently
+    excluded: they aren't valid targets for the other subcommands.
+
+    Prints their aliases; with ``--long`` a table of the alias, identifier
+    and version (as the document shows it, from its release tags) of each,
+    sorted by identifier.
     """
     registry_path = args.registry.resolve()
     data = _load_registry(registry_path)
+    documents = data.get("documents", {})
 
-    ids = []
-    for document_id in data.get("documents", {}):
+    aliases = []
+    for document_id in documents:
         try:
             confdir = _confdir_for(registry_path, document_id, data)
             _find_doc_control_file(confdir)
         except DocctlError:
             continue
-        ids.append(document_id)
+        aliases.append(document_id)
 
-    for document_id in sorted(ids):
-        print(document_id)
+    if not args.long:
+        for alias in sorted(aliases):
+            print(alias)
+        return
+
+    rows = [
+        docrefs.identity(alias, documents[alias], repo_root=registry_path.parent)
+        for alias in aliases
+    ]
+    rows.sort(key=lambda row: (row.identifier, row.alias))
+    header = docrefs.DocumentIdentity("IDENTIFIER", "ALIAS", "VERSION")
+    widths = [max(len(row[i]) for row in [header, *rows]) for i in range(2)]
+    for row in [header, *rows]:
+        print(f"{row.identifier:<{widths[0]}}  {row.alias:<{widths[1]}}  {row.version}")
 
 
 def cmd_author(args):
@@ -643,18 +686,22 @@ def main(argv=None):
         type=Path,
         required=True,
         metavar="documents.yaml",
-        help="registry file to resolve document-ids against (required: this "
+        help="registry file to resolve documents against (required: this "
         "script ships with zdocs, which has no documents of its own)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_list = sub.add_parser(
-        "list", help="list document-ids that author/review/approve can operate on"
+        "list", help="list the documents author/review/approve can operate on"
+    )
+    p_list.add_argument(
+        "--long", "-l", action="store_true",
+        help="print each document's identifier, alias and version",
     )
     p_list.set_defaults(func=cmd_list)
 
     p_author = sub.add_parser("author", help="set author and commit")
-    p_author.add_argument("document_id", help="registry id of the document to author")
+    p_author.add_argument("document_id", help="alias or identifier of the document to author")
     p_author.add_argument(
         "--version",
         dest="doc_version",
@@ -664,7 +711,7 @@ def main(argv=None):
     p_author.set_defaults(func=cmd_author)
 
     p_review = sub.add_parser("review", help="set reviewed_by and commit")
-    p_review.add_argument("document_id", help="registry id of the document to review")
+    p_review.add_argument("document_id", help="alias or identifier of the document to review")
     p_review.add_argument(
         "--force",
         action="store_true",
@@ -685,7 +732,7 @@ def main(argv=None):
     p_review.set_defaults(func=cmd_review)
 
     p_approve = sub.add_parser("approve", help="set approved_by/approval_date and commit")
-    p_approve.add_argument("document_id", help="registry id of the document to approve")
+    p_approve.add_argument("document_id", help="alias or identifier of the document to approve")
     p_approve.add_argument(
         "--effective-date",
         metavar="YYYY-MM-DD",
@@ -716,7 +763,7 @@ def main(argv=None):
         help="start a new version cycle: bump version, clear author/review/"
         "approval, rebase the change history",
     )
-    p_bump.add_argument("document_id", help="registry id of the document to bump")
+    p_bump.add_argument("document_id", help="alias or identifier of the document to bump")
     bump_group = p_bump.add_mutually_exclusive_group()
     bump_group.add_argument(
         "--major", action="store_true", help="bump the major version (X.y -> X+1.0)"
