@@ -104,8 +104,10 @@ its ``doc_dir:`` (relative to the registry), else at
    trailer. Requires a committed recording; refuses a role the registry's
    ``signatures:`` does not require, a ``confirmed``/``approved`` signature by
    the recorder (by the stamped ``recorded_by`` or the committer of that
-   line), and a second signature of the same role — ``--force`` overrides the
-   first two. The signature that completes the record — all required roles
+   line), and a second signature of the same role. ``--force`` allows a role the
+   record type does not require and a ``confirmed`` signature by the
+   recorder — never an ``approved`` one: the recorder cannot approve their
+   own record. The signature that completes the record — all required roles
    signed; for ``attended``, the one given with ``--final`` — also tags it
    ``<identifier>/<edition>``.
 

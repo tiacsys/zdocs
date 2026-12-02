@@ -213,3 +213,11 @@ def test_correct_starts_the_next_edition_with_its_reason(repo, capsys):
 def test_author_on_a_record_warns(repo, capsys):
     _docctl(repo, "author", "rn-v0102", "--no-gpg")
     assert "is a Record" in capsys.readouterr().err
+
+
+def test_force_never_lets_the_recorder_approve(repo, capsys):
+    _docctl(repo, "record", "rn-v0102")
+    with pytest.raises(SystemExit):
+        _docctl(repo, "sign", "rn-v0102", "--as", "approved", "--force")
+    assert "--force does not apply to an approval" in capsys.readouterr().err
+    assert _tags(repo) == []

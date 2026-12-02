@@ -32,7 +32,8 @@ and edition ``001``) and commits "Record edition <N>" with a ``Recorded-by:``
 trailer. ``sign`` adds one signature of the roles the registry entry's
 ``signatures:`` requires and commits "Sign edition <N>" with a
 ``Confirmed-by:``/``Approved-by:``/``Attended-by:`` trailer; a signer is not
-the recorder (except ``attended``). The signature that completes the record
+the recorder (except ``attended``) — for ``approved`` not even with
+``--force``. The signature that completes the record
 (for ``attended``: the one given with ``--final``) also tags it
 ``<identifier>/<edition>``; a record requiring no signature is tagged by
 ``record``. ``correct`` starts the next edition of a completed record,
@@ -991,13 +992,21 @@ def cmd_sign(args):
             f"record type requires {required or 'none'}; pass --force to sign anyway)"
         )
     signer_email = _identity_email(identity)
-    if role != "attended" and not args.force:
+    # The recorder never approves their own record — not even with --force:
+    # an approval is the independent judgement (e.g. of an identity
+    # verification, where nobody may vouch for themselves). A confirmation
+    # by the recorder may be forced, an approval may not.
+    if role != "attended" and (role == "approved" or not args.force):
         recorder = {_identity_email(existing["recorded_by"]),
                     _field_committer_email(repo_root, doc_file, "recorded_by")}
         if signer_email in recorder:
+            hint = (
+                "--force does not apply to an approval"
+                if role == "approved" else "pass --force to override"
+            )
             raise DocctlError(
                 f"you ({signer_email}) recorded {args.document_id} — a '{role}' "
-                "signature must come from another person (pass --force to override)"
+                f"signature must come from another person ({hint})"
             )
     if role == "attended":
         people = _attendees(existing.get(field))
@@ -1240,7 +1249,8 @@ def main(argv=None):
     )
     p_sign.add_argument(
         "--force", action="store_true",
-        help="allow a signature the record type does not require, or by the recorder",
+        help="allow a signature the record type does not require, or a "
+        "'confirmed' one by the recorder — never an 'approved' one by the recorder",
     )
     _on_behalf(p_sign, "signer")
     _add_gpg_options(p_sign)
