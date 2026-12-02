@@ -48,6 +48,40 @@ fields where set) and ``releaselevel`` (default ``"next"``, read by
 ``sphinx.ext.ifconfig`` for ``.. ifconfig:: releaselevel not in (...)`` blocks).
 Neither has any effect in HTML.
 
+**Records.** A document classified ``Record`` that carries a record field
+(``subject``, ``record_date``, ``recorded_by``) or declares ``signatures:`` in
+the registry is a record (SOP-DOCCTL "Records"): evidence of an activity,
+recorded and signed once.
+
+.. code-block:: rst
+
+   .. doc_control::
+      :classification: Record
+      :based_on_template: tpl-toolval 1.0
+      :subject: west 1.3.0, as used for building Cygnus
+      :record_date: 2026-12-01
+      :recorded_by: Rita Recorder <rita@example.com>
+      :approved_by: Anna Approver <anna@example.com>
+
+- Its table shows Document Id, Title, Classification, **Edition**
+  (``version``), Based On Template, Subject, Record Date, Recorded By and one
+  row per signature role — ``confirmed_by``, ``approved_by``,
+  ``attended_by`` (``;``-separated participants). A role the registry
+  requires that is not signed yet shows ``not-signed-yet``.
+- ``owner`` is not required. ``author``, ``reviewed_by``, ``approval_date``,
+  ``effective_date`` and ``supersedes`` are an error: a record is not
+  authored, reviewed and approved per version.
+- The PDF signature block (``signature_section``) has a line for the
+  recorder and one per required signature (one per listed participant for
+  ``attended``, two blank ones if none is listed yet), and the record date.
+- The required roles come from the registry entry's ``signatures:``
+  (:doc:`registry-schema`), passed in as ``zdocs_record_signatures``.
+- A ``Record`` with neither a record field nor ``signatures:`` — written
+  before records were introduced, with ``author``/``reviewed_by``/... — renders
+  as before.
+
+``docctl record``, ``sign`` and ``correct`` (:doc:`cli`) write these fields.
+
 ``:qmsdoc:`` role
 -----------------
 

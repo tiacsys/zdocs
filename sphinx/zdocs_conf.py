@@ -408,6 +408,9 @@ def configure(
         namespace["html_context"] = {"reference_groups": refs.reference_groups}
         # The documents of every group, for the `registry-list` directive.
         namespace["zdocs_registry_lists"] = getattr(refs, "registry_lists", {})
+        # The signatures this document requires as a record (doc_control
+        # shows one row and one PDF signature line per role).
+        namespace["zdocs_record_signatures"] = getattr(refs, "record_signatures", None)
 
     if refs is not None:
         # The XML and HTML of each Doxygen document, by registry id

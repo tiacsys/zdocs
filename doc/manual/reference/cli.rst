@@ -87,6 +87,39 @@ its ``doc_dir:`` (relative to the registry), else at
    ``sphinx/requirements-doc.txt`` mentions it), so a document wanting
    ``git_changelog`` needs to add the package and the extension itself.
 
+``record <record> [--record-date YYYY-MM-DD] [--force] [--user NAME --email EMAIL] [--gpg | --no-gpg]``
+   For a **record** (``classification: Record``) instead of ``author``: sets
+   ``:recorded_by:``, ``:record_date:`` (``--record-date``, else as set, else
+   today) and, if unset, ``:version: 001`` (the edition), and commits
+   ``docs(<alias>): Record edition <N>`` with a ``Recorded-by:`` trailer.
+   Refused for a controlled document, and for a record already recorded
+   (unless ``--force``). ``--user``/``--email`` record on behalf of someone
+   without git. A record whose registry entry requires no signature
+   (``signatures: []``) is complete now and tagged ``<identifier>/<edition>``.
+
+``sign <record> --as confirmed|approved|attended [--final] [--force] [--user NAME --email EMAIL] [--gpg | --no-gpg]``
+   Adds one signature: sets ``:confirmed_by:`` / ``:approved_by:``, or appends
+   to ``:attended_by:`` (``;``-separated), and commits ``docs(<alias>): Sign
+   edition <N>`` with a ``Confirmed-by:`` / ``Approved-by:`` / ``Attended-by:``
+   trailer. Requires a committed recording; refuses a role the registry's
+   ``signatures:`` does not require, a ``confirmed``/``approved`` signature by
+   the recorder (by the stamped ``recorded_by`` or the committer of that
+   line), and a second signature of the same role — ``--force`` overrides the
+   first two. The signature that completes the record — all required roles
+   signed; for ``attended``, the one given with ``--final`` — also tags it
+   ``<identifier>/<edition>``.
+
+``correct <record> --reason TEXT [--gpg | --no-gpg]``
+   Starts the next edition of a **completed** (tagged) record: ``:version:``
+   ``001`` → ``002``, ``:recorded_by:`` and the signatures removed, committed
+   as ``docs(<alias>): Correct edition 001 -> 002`` with a
+   ``Correction-reason:`` trailer. The earlier edition stays at its tag. An
+   incomplete record is refused: it is simply edited. Then ``record`` and
+   ``sign`` the new edition.
+
+``author``, ``review`` and ``approve`` on a record still work, with a warning
+(records created before ``record``/``sign`` used them).
+
 Every commit is ``-s`` (signed-off, a ``Signed-off-by:`` trailer). Whether
 it is also GPG-signed is chosen per run:
 

@@ -38,7 +38,19 @@ class DocCtrlDirective(Directive):
         "based_on_template": directives.unchanged,
         #
         "classification": directives.unchanged,
+        # Records (classification "Record", SOP-DOCCTL "Records"): set by
+        # `docctl record` / `docctl sign`, except subject and record_date.
+        "subject": directives.unchanged,
+        "record_date": directives.unchanged,
+        "recorded_by": directives.unchanged,
+        "confirmed_by": directives.unchanged,
+        "attended_by": directives.unchanged,
     }
+
+    #: Fields of a controlled document that a record does not have: it is
+    #: recorded and signed, not authored, reviewed and approved for an
+    #: effective date (SOP-DOCCTL "Records").
+    NOT_FOR_RECORDS = ["author", "reviewed_by", "approval_date", "effective_date", "supersedes"]
 
     # `version` is NOT required: it defaults to the document's git-tag-derived
     # version (conf `version`, see scripts/docrefs.py resolve_version). Pass
@@ -47,11 +59,32 @@ class DocCtrlDirective(Directive):
         "owner",
     ]
 
+    def _signatures(self):
+        """The signature roles the registry requires of this document as a
+        record (``zdocs_record_signatures``), or None."""
+        return self.state.document.settings.env.config.zdocs_record_signatures
+
+    def _is_record(self, opts):
+        """A record in the sense of SOP-DOCCTL "Records": classified ``Record``
+        and either carrying a record field or declared with ``signatures:`` in
+        the registry. A ``Record`` with neither (written before records were
+        introduced, e.g. with author/reviewed_by/approved_by) is shown as it
+        always was."""
+        if opts.get("classification") != "Record":
+            return False
+        return self._signatures() is not None or any(
+            k in opts for k in ("recorded_by", "record_date", "subject")
+        )
+
     def run(self):
         opts = self.options
 
         opts = self._validate(opts)
-        data = self._add_missing_attributes(opts)
+        if self._is_record(opts):
+            data = self._add_missing_record_attributes(opts)
+            data["_record"] = True
+        else:
+            data = self._add_missing_attributes(opts)
 
         # Stashed so the doctree-resolved handler below (which builds the
         # PDF-only "signature_section") can look up this document's
@@ -89,9 +122,21 @@ class DocCtrlDirective(Directive):
     def _validate(self, opts):
 
         # --- required field check ---
-        missing = [k for k in self.REQUIRED if k not in opts]
+        # A record needs no owner: its recorder is responsible for it.
+        is_record = self._is_record(opts)
+        missing = [k for k in self.REQUIRED if k not in opts and not is_record]
         if missing:
             raise self.error(f"Missing required fields: {missing}")
+
+        if is_record:
+            wrong = [k for k in self.NOT_FOR_RECORDS if k in opts]
+            if wrong:
+                raise self.error(
+                    f"A record has no {wrong}: it is recorded and signed, not "
+                    f"authored, reviewed and approved (SOP-DOCCTL Records)"
+                )
+            if "record_date" in opts:
+                parse_date(opts["record_date"], "record_date")
 
         # --- date validation ---
 
@@ -147,7 +192,48 @@ class DocCtrlDirective(Directive):
 
         return data
 
+    def _add_missing_record_attributes(self, data):
+        data["document_id"] = self._extract_document_id()
+        alias = self.state.document.settings.env.config.zdocs_doc_alias
+        if alias and alias != data["document_id"]:
+            data["document_alias"] = alias
+        data["title"] = self._determine_doc_title()
+        if "version" not in data:
+            env = self.state.document.settings.env
+            data["version"] = env.config.version or "unknown"
+        data.setdefault("based_on_template", "None")
+        data.setdefault("subject", "not-stated")
+        data.setdefault("record_date", "not-recorded-yet")
+        data.setdefault("recorded_by", "not-recorded-yet")
+        for role in self._signatures() or []:
+            data.setdefault(f"{role}_by", "not-signed-yet")
+        return data
+
+    #: Row order and labels of a record's control table.
+    RECORD_ROWS = [
+        ("document_id", "Document Id"),
+        ("document_alias", "Document Alias"),
+        ("title", "Title"),
+        ("classification", "Classification"),
+        ("version", "Edition"),
+        ("based_on_template", "Based On Template"),
+        ("subject", "Subject"),
+        ("record_date", "Record Date"),
+        ("owner", "Owner"),
+        ("recorded_by", "Recorded By"),
+        ("confirmed_by", "Confirmed By"),
+        ("approved_by", "Approved By"),
+        ("attended_by", "Attended By"),
+    ]
+
     def _render(self, data):
+        if data.get("_record"):
+            rows = [(label, data[key]) for key, label in self.RECORD_ROWS if key in data]
+        else:
+            rows = None
+        return self._render_rows(data, rows)
+
+    def _render_rows(self, data, rows):
         table = nodes.table()
         table["classes"].append("doc-ctrl")
 
@@ -186,17 +272,15 @@ class DocCtrlDirective(Directive):
             "supersedes",
         ]
 
-        for key in order:
-            if key in data:
-                row = nodes.row()
-
-                label = key.replace("_", " ").title()
-                value = data[key]
-
-                row += nodes.entry("", nodes.paragraph(text=label))
-                row += nodes.entry("", nodes.paragraph(text=value))
-
-                tbody += row
+        if rows is None:
+            rows = [
+                (key.replace("_", " ").title(), data[key]) for key in order if key in data
+            ]
+        for label, value in rows:
+            row = nodes.row()
+            row += nodes.entry("", nodes.paragraph(text=label))
+            row += nodes.entry("", nodes.paragraph(text=value))
+            tbody += row
 
         return [table]
 
@@ -244,6 +328,47 @@ def _signature_section_latex(data):
 \signatureline{{Reviewer}}{{{reviewed_by}}}
 \signatureline{{Approver}}{{{approved_by}}}
 \noindent\textbf{{Date:}} {approval_date}\par
+\bigskip
+"""
+
+
+#: Signature line label of each record signature role.
+_RECORD_SIGNATURE_LABELS = {
+    "confirmed": "Confirmed by",
+    "approved": "Approved by",
+    "attended": "Participant",
+}
+
+
+def _record_signature_latex(data, roles):
+    """PDF-only sign-off block of a record: the recorder, then one line per
+    signature its record type requires (``roles``, from the registry) — one
+    per listed participant for ``attended``, or two blank ones if none is
+    listed yet. Names are pre-filled where docctl has recorded them; the
+    lines are for the handwritten signatures (SOP-DOCCTL "Recording and
+    Signing")."""
+    def line(label, value):
+        if value.startswith("not-"):
+            value = ""
+        return rf"\signatureline{{{latex_escape(label)}}}{{{latex_escape(value)}}}"
+
+    lines = [line("Recorded by", data.get("recorded_by", ""))]
+    for role in roles or []:
+        value = data.get(f"{role}_by", "")
+        if role == "attended":
+            people = [p.strip() for p in value.split(";") if p.strip() and not p.startswith("not-")]
+            for person in people or ["", ""]:
+                lines.append(line(_RECORD_SIGNATURE_LABELS[role], person))
+        else:
+            lines.append(line(_RECORD_SIGNATURE_LABELS[role], value))
+    record_date = latex_escape(data.get("record_date", ""))
+    body = "\n".join(lines)
+    return rf"""
+\bigskip
+\noindent\textbf{{Signatures}}\par
+\bigskip
+{body}
+\noindent\textbf{{Record date:}} {record_date}\par
 \bigskip
 """
 
@@ -317,7 +442,11 @@ def _insert_signature_section(app, doctree, docname):
     if not data:
         return
 
-    raw = nodes.raw("", _signature_section_latex(data), format="latex")
+    if data.get("_record"):
+        latex = _record_signature_latex(data, app.config.zdocs_record_signatures)
+    else:
+        latex = _signature_section_latex(data)
+    raw = nodes.raw("", latex, format="latex")
 
     if mode == "bottom":
         doctree.append(raw)
@@ -391,6 +520,9 @@ def setup(app):
     # The document alias (registry key); a "Document Alias" row when it differs
     # from zdocs_doc_id. Empty when used standalone.
     app.add_config_value("zdocs_doc_alias", "", "env")
+    # The signatures the document requires as a record (registry
+    # `signatures:`), or None. Set by zdocs_conf.configure().
+    app.add_config_value("zdocs_record_signatures", None, "env")
 
     # Release stage gate for `.. ifconfig:: releaselevel not in (...)` blocks.
     # Set as a plain variable in conf.py (see conf_common.configure()) — must

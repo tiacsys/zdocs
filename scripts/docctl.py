@@ -18,6 +18,28 @@ own git identity.
                               [--user NAME] [--email EMAIL] [--gpg | --no-gpg]
     docctl bump-version <document> [--major | --minor] [--gpg | --no-gpg]
 
+    docctl record  <record> [--record-date YYYY-MM-DD] [--force]
+                            [--user NAME] [--email EMAIL] [--gpg | --no-gpg]
+    docctl sign    <record> --as confirmed|approved|attended [--final]
+                            [--force] [--user NAME] [--email EMAIL]
+                            [--gpg | --no-gpg]
+    docctl correct <record> --reason TEXT [--gpg | --no-gpg]
+
+A *record* (``classification: Record``, SOP-DOCCTL "Records") is evidence of
+an activity: it is recorded and signed once, not authored, reviewed and
+approved per version. ``record`` sets ``recorded_by`` (and ``record_date``,
+and edition ``001``) and commits "Record edition <N>" with a ``Recorded-by:``
+trailer. ``sign`` adds one signature of the roles the registry entry's
+``signatures:`` requires and commits "Sign edition <N>" with a
+``Confirmed-by:``/``Approved-by:``/``Attended-by:`` trailer; a signer is not
+the recorder (except ``attended``). The signature that completes the record
+(for ``attended``: the one given with ``--final``) also tags it
+``<identifier>/<edition>``; a record requiring no signature is tagged by
+``record``. ``correct`` starts the next edition of a completed record,
+committing "Correct edition <N> -> <M>" with a ``Correction-reason:``
+trailer and clearing ``recorded_by`` and the signatures. ``author``,
+``review`` and ``approve`` still work on a record, with a warning.
+
 ``<document>`` is the document's alias (its key in the ``documents.yaml``
 registry given with ``--registry``, e.g. ``swrs``) or its document identifier
 (its ``document_id:``, e.g. ``MDR.TF.01.07.02``) — see "Document identity"
@@ -525,7 +547,7 @@ def _announce_signing(args, repo_root, with_tag=False):
 
 
 def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=None,
-            sign=True):
+            sign=True, extra_trailers=None):
     """Stage ``path`` and commit signed-off (``-s``), and GPG-signed
     (``-S``) if ``sign`` — else explicitly unsigned (``--no-gpg-sign``, so a
     ``commit.gpgSign`` config does not sign it behind ``--no-gpg``'s back).
@@ -547,6 +569,9 @@ def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=N
             "Authored-by": "Authoring",
             "Reviewed-by": "Review",
             "Approved-by": "Approval",
+            "Recorded-by": "Recording",
+            "Confirmed-by": "Confirmation",
+            "Attended-by": "Attendance",
         }.get(trailer_key, "Entry")
         message += (
             f"\n{action} recorded by {identity} on behalf of {on_behalf_of}, "
@@ -554,8 +579,11 @@ def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=N
             f"Evidence of record: the signature of {on_behalf_of} on the archived "
             f"PDF document; this commit only transcribes it.\n"
         )
+    trailers = [f"{key}: {value}" for key, value in (extra_trailers or [])]
     if trailer_key:
-        message += f"\n{trailer_key}: {on_behalf_of or identity}\n"
+        trailers.append(f"{trailer_key}: {on_behalf_of or identity}")
+    if trailers:
+        message += "\n" + "\n".join(trailers) + "\n"
     _git(["commit", "-s", "-S" if sign else "--no-gpg-sign", "-m", message], cwd=repo_root)
     sha = _git(["rev-parse", "--short", "HEAD"], cwd=repo_root)
     print(f"Committed {sha}: {subject}")
@@ -585,6 +613,7 @@ def _resolve(args):
     confdir = _confdir_for(registry_path, args.document_id, data)
     meta = data.get("documents", {}).get(args.document_id) or {}
     args.tag_prefix = docrefs.document_id(args.document_id, meta)
+    args.meta = meta
     doc_file = _find_doc_control_file(confdir)
     repo_root = registry_path.parent
     identity = _git_identity(repo_root)
@@ -639,8 +668,22 @@ def cmd_list(args):
         print(f"{row.identifier:<{widths[0]}}  {row.alias:<{widths[1]}}  {row.version}")
 
 
+def _warn_if_record(args, doc_file, command):
+    """author/review/approve are the controlled-document workflow; a record
+    is recorded and signed (SOP-DOCCTL "Records"). Still allowed — records
+    created before that, and branches in flight, use them — but say so."""
+    if _read_doc_control(doc_file).get("classification") == "Record":
+        print(
+            f"docctl: warning: {args.document_id} is a Record — records are "
+            f"recorded and signed (`docctl record` / `docctl sign`), not "
+            f"{command}d; see SOP-DOCCTL Records",
+            file=sys.stderr,
+        )
+
+
 def cmd_author(args):
     doc_file, repo_root, committer = _resolve(args)
+    _warn_if_record(args, doc_file, "author")
     identity, on_behalf = _stamped_identity(committer, args.user, args.email)
     existing = _read_doc_control(doc_file)
 
@@ -687,6 +730,7 @@ def cmd_author(args):
 
 def cmd_review(args):
     doc_file, repo_root, committer = _resolve(args)
+    _warn_if_record(args, doc_file, "review")
     identity, on_behalf = _stamped_identity(committer, args.user, args.email)
     existing = _require(doc_file, args.document_id, "author", "author")
 
@@ -725,6 +769,7 @@ def cmd_review(args):
 
 def cmd_approve(args):
     doc_file, repo_root, committer = _resolve(args)
+    _warn_if_record(args, doc_file, "approve")
     identity, on_behalf = _stamped_identity(committer, args.user, args.email)
 
     if not args.force:
@@ -826,6 +871,189 @@ def cmd_bump_version(args):
 
     subject = _subject(f"Bump version to {new_version}", args.document_id, None)
     _commit(repo_root, doc_file, subject, identity, sign=sign_commit)
+
+
+# -- Records (SOP-DOCCTL "Records") -------------------------------------------
+#
+#   record  -> recorded_by (+ record_date, edition 001), "Record edition N"
+#   sign    -> <role>_by, "Sign edition N" with a <Role>-by: trailer; the
+#              signature that completes the record also tags it
+#              <identifier>/<edition>
+#   correct -> next edition of a completed record, "Correct edition N -> M"
+#              with Correction-reason:; record and sign it again
+
+_ROLE_TRAILERS = {"confirmed": "Confirmed-by", "approved": "Approved-by", "attended": "Attended-by"}
+
+
+def _require_record(args, doc_file):
+    """The doc_control fields of a record, after checking it is one."""
+    existing = _read_doc_control(doc_file)
+    if existing.get("classification") != "Record":
+        raise DocctlError(
+            f"{args.document_id} is classified as "
+            f"{existing.get('classification') or 'unclassified'!r}, not a Record — "
+            "use author/review/approve for a controlled document"
+        )
+    return existing
+
+
+def _required_signatures(args):
+    """The signature roles the registry requires of this record; a record
+    without `signatures:` in the registry requires none."""
+    return docrefs.record_signatures(args.meta) or []
+
+
+def _edition(existing):
+    return existing.get("version") or "001"
+
+
+def _attendees(value):
+    return [p.strip() for p in (value or "").split(";") if p.strip()]
+
+
+def _is_complete(existing, required, final):
+    """All required signatures are given; for `attended`, the signer says
+    so with --final (the number of participants is not known in advance)."""
+    for role in required:
+        if role == "attended":
+            if not (_attendees(existing.get("attended_by")) and final):
+                return False
+        elif not existing.get(f"{role}_by"):
+            return False
+    return True
+
+
+def _complete(args, repo_root, existing, required, subject, sign_tag, final=False):
+    """Tag the record <identifier>/<edition> once it is complete."""
+    if not _is_complete(existing, required, final):
+        missing = [r for r in required if r != "attended" and not existing.get(f"{r}_by")]
+        if "attended" in required and not final:
+            missing.append("attended (last participant: --final)")
+        print(f"Record not complete yet — signatures missing: {', '.join(missing)}")
+        return
+    tag = f"{args.tag_prefix}/{_edition(existing)}"
+    if _git(["rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], cwd=repo_root, check=False):
+        raise DocctlError(f"tag {tag} exists already — correct the record (`docctl correct`)")
+    _tag(repo_root, tag, subject, sign=sign_tag)
+    print(f"Record complete: {tag}")
+
+
+def cmd_record(args):
+    doc_file, repo_root, committer = _resolve(args)
+    identity, on_behalf = _stamped_identity(committer, args.user, args.email)
+    existing = _require_record(args, doc_file)
+    required = _required_signatures(args)
+
+    if existing.get("recorded_by") and not args.force:
+        raise DocctlError(
+            f"{args.document_id} is already recorded by {existing['recorded_by']} "
+            "(pass --force to record it again, e.g. after a correction was started)"
+        )
+    record_date = args.record_date or existing.get("record_date") or datetime.date.today().isoformat()
+    if not DATE_RE.match(record_date):
+        raise DocctlError(f"--record-date must be YYYY-MM-DD, got: {record_date!r}")
+
+    sign_commit, sign_tag = _announce_signing(args, repo_root, with_tag=not required)
+
+    updates = {"recorded_by": identity, "record_date": record_date}
+    if not existing.get("version"):
+        updates["version"] = "001"
+    _update_doc_control(doc_file, updates)
+    print(f"Updated {doc_file}: " + ", ".join(f"{k} = {v}" for k, v in updates.items()))
+
+    edition = updates.get("version") or _edition(existing)
+    subject = f"docs({args.document_id}): Record edition {edition}"
+    _commit(
+        repo_root, doc_file, subject, committer, "Recorded-by",
+        on_behalf_of=identity if on_behalf else None, sign=sign_commit,
+    )
+    _complete(args, repo_root, _read_doc_control(doc_file), required, subject, sign_tag)
+
+
+def cmd_sign(args):
+    doc_file, repo_root, committer = _resolve(args)
+    identity, on_behalf = _stamped_identity(committer, args.user, args.email)
+    existing = _require_record(args, doc_file)
+    required = _required_signatures(args)
+    role = args.role
+    field = f"{role}_by"
+
+    if not existing.get("recorded_by"):
+        raise DocctlError(f"{args.document_id} is not recorded yet — run `docctl record` first")
+    if not _field_committer_email(repo_root, doc_file, "recorded_by"):
+        raise DocctlError(
+            f"{doc_file}'s 'recorded_by' isn't backed by a commit — commit the "
+            "recording (`docctl record`) first"
+        )
+    if role not in required and not args.force:
+        raise DocctlError(
+            f"{args.document_id} does not require a '{role}' signature (its "
+            f"record type requires {required or 'none'}; pass --force to sign anyway)"
+        )
+    signer_email = _identity_email(identity)
+    if role != "attended" and not args.force:
+        recorder = {_identity_email(existing["recorded_by"]),
+                    _field_committer_email(repo_root, doc_file, "recorded_by")}
+        if signer_email in recorder:
+            raise DocctlError(
+                f"you ({signer_email}) recorded {args.document_id} — a '{role}' "
+                "signature must come from another person (pass --force to override)"
+            )
+    if role == "attended":
+        people = _attendees(existing.get(field))
+        if any(_identity_email(p) == signer_email for p in people):
+            raise DocctlError(f"{identity} has signed the attendance already")
+        value = "; ".join(people + [identity])
+    else:
+        if existing.get(field):
+            raise DocctlError(f"{args.document_id} is already {role} by {existing[field]}")
+        value = identity
+
+    sign_commit, sign_tag = _announce_signing(args, repo_root, with_tag=True)
+    _update_doc_control(doc_file, {field: value})
+    print(f"Updated {doc_file}: {field} = {value}")
+
+    subject = f"docs({args.document_id}): Sign edition {_edition(existing)}"
+    _commit(
+        repo_root, doc_file, subject, committer, _ROLE_TRAILERS[role],
+        on_behalf_of=identity if on_behalf else None, sign=sign_commit,
+    )
+    _complete(args, repo_root, _read_doc_control(doc_file), required, subject, sign_tag,
+              final=args.final)
+
+
+def cmd_correct(args):
+    doc_file, repo_root, identity = _resolve(args)
+    existing = _require_record(args, doc_file)
+    if not args.reason or not args.reason.strip():
+        raise DocctlError("--reason must say why the record is corrected")
+    edition = _edition(existing)
+    tag = f"{args.tag_prefix}/{edition}"
+    if not _git(["rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], cwd=repo_root, check=False):
+        raise DocctlError(
+            f"{args.document_id} edition {edition} is not complete (no tag {tag}) — "
+            "an incomplete record is simply edited, not corrected"
+        )
+    if not edition.isdigit():
+        raise DocctlError(f"edition {edition!r} is not a number like 001")
+    new_edition = str(int(edition) + 1).zfill(len(edition))
+
+    sign_commit, _ = _announce_signing(args, repo_root)
+    _update_doc_control(doc_file, {"version": new_edition})
+    _remove_doc_control_fields(
+        doc_file, {"recorded_by"} | {f"{r}_by" for r in docrefs.RECORD_SIGNATURES}
+    )
+    print(f"Updated {doc_file}: version = {new_edition}; cleared recorded_by and signatures")
+
+    subject = f"docs({args.document_id}): Correct edition {edition} -> {new_edition}"
+    _commit(
+        repo_root, doc_file, subject, identity, sign=sign_commit,
+        extra_trailers=[("Correction-reason", args.reason.strip())],
+    )
+    print(
+        f"Now make the correction, then `docctl record` and `docctl sign` "
+        f"edition {new_edition} again."
+    )
 
 
 def _add_gpg_options(subparser):
@@ -969,6 +1197,64 @@ def main(argv=None):
     )
     _add_gpg_options(p_bump)
     p_bump.set_defaults(func=cmd_bump_version)
+
+    def _on_behalf(p, who):
+        p.add_argument(
+            "--user", metavar="NAME",
+            help=f"stamp this name instead of git's user.name — for a {who} "
+            "without git; the commit records it as done on their behalf",
+        )
+        p.add_argument(
+            "--email", metavar="EMAIL",
+            help="stamp this email instead of git's user.email (see --user)",
+        )
+
+    p_record = sub.add_parser(
+        "record", help="record a Record: set recorded_by/record_date and commit"
+    )
+    p_record.add_argument("document_id", help="alias or identifier of the record")
+    p_record.add_argument(
+        "--record-date", metavar="YYYY-MM-DD",
+        help="date of the recorded activity (default: as set, else today)",
+    )
+    p_record.add_argument(
+        "--force", action="store_true",
+        help="record again although recorded_by is already set",
+    )
+    _on_behalf(p_record, "recorder")
+    _add_gpg_options(p_record)
+    p_record.set_defaults(func=cmd_record)
+
+    p_sign = sub.add_parser(
+        "sign", help="sign a Record (confirmed/approved/attended) and commit; "
+        "the signature completing it also tags it <identifier>/<edition>",
+    )
+    p_sign.add_argument("document_id", help="alias or identifier of the record")
+    p_sign.add_argument(
+        "--as", dest="role", required=True, choices=list(docrefs.RECORD_SIGNATURES),
+        help="the role of the signature, as the record type requires",
+    )
+    p_sign.add_argument(
+        "--final", action="store_true",
+        help="for --as attended: the last participant — completes the record",
+    )
+    p_sign.add_argument(
+        "--force", action="store_true",
+        help="allow a signature the record type does not require, or by the recorder",
+    )
+    _on_behalf(p_sign, "signer")
+    _add_gpg_options(p_sign)
+    p_sign.set_defaults(func=cmd_sign)
+
+    p_correct = sub.add_parser(
+        "correct", help="start the next edition of a completed Record, with the reason"
+    )
+    p_correct.add_argument("document_id", help="alias or identifier of the record")
+    p_correct.add_argument(
+        "--reason", required=True, help="why the record is corrected (Correction-reason:)"
+    )
+    _add_gpg_options(p_correct)
+    p_correct.set_defaults(func=cmd_correct)
 
     args = parser.parse_args(argv)
     try:

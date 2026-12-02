@@ -196,6 +196,14 @@ names, tags and URLs (:doc:`../explanation/document-identity`).
 ``group`` (required)
    Must name a declared group id.
 
+``signatures``
+   For a **record** (``classification: Record``): the signatures that
+   complete it, a list of distinct roles from ``confirmed``, ``approved``,
+   ``attended`` — ``[]`` for a record that needs none. ``doc_control`` shows a
+   row and a PDF signature line per role; ``docctl sign`` accepts only these
+   roles and tags the record when they are all given. Usually set once per
+   record type in a ``scan: true`` group's ``defaults``.
+
 ``kind``
    One of ``sphinx`` (default), ``doxygen``, ``external``, ``sphinx-external``,
    ``doxygen-external`` — see :ref:`registry-kinds` below and

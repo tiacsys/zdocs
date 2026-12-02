@@ -135,6 +135,21 @@ _SCAN_IMPLIED_KEYS = ("group", "doc_dir")
 #: Group ``order:`` values: the registry order of its documents, or reversed.
 _GROUP_ORDERS = ("asc", "desc")
 
+#: The signatures a record may require (a document's ``signatures:`` list, see
+#: SOP-DOCCTL "Record Types"): each is a ``docctl sign --as <role>`` and a
+#: ``<Role>-by:`` commit trailer.
+RECORD_SIGNATURES = ("confirmed", "approved", "attended")
+
+
+def record_signatures(meta):
+    """The signatures registry entry ``meta`` requires as a record, in
+    `RECORD_SIGNATURES` order; ``None`` when it declares none (``signatures:``
+    absent — not a record by the registry's account)."""
+    sigs = meta.get("signatures")
+    if sigs is None:
+        return None
+    return [role for role in RECORD_SIGNATURES if role in sigs]
+
 
 def _docs_root(data):
     """``docs_root``: where the group folders live, relative to the registry
@@ -560,6 +575,24 @@ def _validate(data):
             raise ValueError(
                 f"docrefs: document '{doc_id}' has kind '{kind}', which is not one of {_KINDS}"
             )
+        signatures = meta.get("signatures")
+        if signatures is not None:
+            if (
+                not isinstance(signatures, list)
+                or not all(isinstance(r, str) for r in signatures)
+                or len(set(signatures)) != len(signatures)
+            ):
+                raise ValueError(
+                    f"docrefs: document '{doc_id}' has signatures '{signatures}' — "
+                    f"use a list of distinct roles from {RECORD_SIGNATURES} "
+                    f"(an empty list: the record needs no signature)"
+                )
+            unknown = sorted(set(signatures) - set(RECORD_SIGNATURES))
+            if unknown:
+                raise ValueError(
+                    f"docrefs: document '{doc_id}' has unknown signature role(s) "
+                    f"{unknown} — allowed are {RECORD_SIGNATURES}"
+                )
         if not isinstance(meta.get("crossref", True), bool):
             # A quoted "false" is a truthy string: accepting it would leave
             # the document linked while the registry says it is not.
@@ -1083,12 +1116,16 @@ class Refs:
         document_id=None,
         document_alias=None,
         registry_lists=None,
+        record_signatures=None,
     ):
         self.reference_groups = reference_groups
         #: ``{group id: {title, documents: [{alias, identifier, title, href,
         #: this}]}}`` — every group's documents, for the ``registry-list``
         #: directive.
         self.registry_lists = registry_lists or {}
+        #: The signatures this document requires as a record (its registry
+        #: ``signatures:``), or ``None`` if it declares none.
+        self.record_signatures = record_signatures
         self.intersphinx_mapping = intersphinx_mapping
         self.needs_external_needs = needs_external_needs
         self.doxylink = doxylink
@@ -1495,6 +1532,7 @@ def load(this_doc=None, registry=None):
         document_id=document_id(this_doc, this_meta) if this_doc else None,
         document_alias=document_alias(this_doc, this_meta) if this_doc else None,
         registry_lists=registry_lists,
+        record_signatures=record_signatures(this_meta) if this_doc else None,
     )
 
 
