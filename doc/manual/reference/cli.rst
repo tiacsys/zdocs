@@ -42,26 +42,36 @@ its ``doc_dir:`` (relative to the registry), else at
       MDR.TF.01.07.01  swdp   1.0
       MDR.TF.01.07.02  swrs   1.1-4-g3e2a9c1
 
-``author <document> [--version VERSION]``
+``author <document> [--version VERSION] [--force --user NAME --email EMAIL] [--gpg | --no-gpg]``
    Sets ``:author:`` to your git identity and commits
    (``Signed-off-by:`` only). ``--version`` also overwrites ``:version:``.
+   ``--user``/``--email`` stamp another person as author — for someone
+   without a git account authoring a **record** (``classification:
+   Record``, e.g. a training confirmation). They require ``--force``, and
+   ``--force`` is refused for any document that is not a Record (and without
+   ``--user``/``--email``). The commit body then says the authoring was
+   entered on that person's behalf, with their signature on the archived PDF
+   as the evidence of record, and adds an ``Authored-by:`` trailer naming
+   them; ``Signed-off-by:`` stays the committer.
 
-``review <document> [--force]``
+``review <document> [--force] [--gpg | --no-gpg]``
    Requires ``author`` to have already run. Refuses if the commit that set
-   ``:author:`` (found via ``git blame``) has the same committer email as you
-   — a reviewer must be a different person — unless ``--force``. Commits with
+   ``:author:`` (found via ``git blame``) has the same committer email as you,
+   or if the author stamped in ``:author:`` has your email — a reviewer must
+   be a different person — unless ``--force``. Commits with
    a ``Reviewed-by:`` trailer in addition to ``Signed-off-by:``.
 
-``approve <document> [--effective-date YYYY-MM-DD] [--force]``
+``approve <document> [--effective-date YYYY-MM-DD] [--force] [--gpg | --no-gpg]``
    Requires ``reviewed_by`` to be set **and backed by a real commit** (not an
    uncommitted edit), unless ``--force``. Sets ``:approved_by:`` and
    ``:approval_date:`` (today), commits with an ``Approved-by:`` trailer, and
-   creates a signed git tag ``<identifier>/<version>`` — the same
+   creates the git tag ``<identifier>/<version>`` (GPG-signed or annotated,
+   see below) — the same
    ``<identifier>/*`` pattern :external+zdocs-api:py:func:`docrefs.resolve_version`
    matches against for the sidebar version (the document's ``version_scope``,
    which defaults to the identifier).
 
-``bump-version <document> [--major | --minor]``
+``bump-version <document> [--major | --minor] [--gpg | --no-gpg]``
    Starts a new version cycle on an already-released document: bumps
    ``:version:`` (``--minor`` is the default, ``x.Y`` → ``x.Y+1``; ``--major``
    is ``X.y`` → ``X+1.0``, and the current version must already be
@@ -77,9 +87,32 @@ its ``doc_dir:`` (relative to the registry), else at
    ``sphinx/requirements-doc.txt`` mentions it), so a document wanting
    ``git_changelog`` needs to add the package and the extension itself.
 
-Every commit is both ``-s`` (signed-off) and ``-S`` (GPG-signed); an
-unconfigured signing key is a hard failure here, not a silent skip, since this
-is a compliance action. On error, ``docctl`` prints ``docctl: error: ...`` to
+Every commit is ``-s`` (signed-off, a ``Signed-off-by:`` trailer). Whether
+it is also GPG-signed is chosen per run:
+
+``--gpg``
+   GPG-sign the commit (``-S``) and, for ``approve``, the tag (``-s``). A
+   missing or unusable signing key is a hard failure, not a silent skip.
+
+``--no-gpg``
+   Do not GPG-sign: the commit gets ``--no-gpg-sign``, the tag is annotated
+   and unsigned (``-a --no-sign``) — even where git config would sign.
+
+neither
+   Follow git's own configuration as git resolves it for the repository
+   (local ``.git/config``, then the global ``~/.gitconfig``, then the system
+   config): ``commit.gpgSign`` for the commit, ``tag.gpgSign`` for the tag,
+   falling back to the commit's choice when ``tag.gpgSign`` is unset. Unset
+   means unsigned. A signing configuration that cannot sign (no key, no
+   ``gpg``) fails like ``--gpg``.
+
+When signing is chosen either way, ``docctl`` first checks that git can sign
+in the repository, by signing a throwaway commit object (``git commit-tree
+-S``, no ref updated): a run that cannot sign stops before the document is
+edited and changes nothing.
+
+Each run prints its choice and where it came from, e.g. ``Signing: commit
+GPG-signed, tag GPG-signed (from git config commit.gpgSign)``. On error, ``docctl`` prints ``docctl: error: ...`` to
 stderr and exits **1**; a successful run exits **0**. There is no dry-run
 mode.
 

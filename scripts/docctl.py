@@ -10,10 +10,13 @@ own git identity.
 
     docctl list [--long]
     docctl author <document> [--version VERSION]
+                             [--force --user NAME --email EMAIL]
+                             [--gpg | --no-gpg]
     docctl review <document> [--force] [--user NAME] [--email EMAIL]
+                             [--gpg | --no-gpg]
     docctl approve <document> [--effective-date YYYY-MM-DD] [--force]
-                              [--user NAME] [--email EMAIL]
-    docctl bump-version <document> [--major | --minor]
+                              [--user NAME] [--email EMAIL] [--gpg | --no-gpg]
+    docctl bump-version <document> [--major | --minor] [--gpg | --no-gpg]
 
 ``<document>`` is the document's alias (its key in the ``documents.yaml``
 registry given with ``--registry``, e.g. ``swrs``) or its document identifier
@@ -24,9 +27,8 @@ identifier.
 All three subcommands:
   * take the caller's identity from ``git config user.name``/``user.email``
     (i.e. the same ``.gitconfig`` git itself uses for authorship);
-  * stage only the one file changed and commit it signed-off (``-s``) and
-    GPG-signed (``-S``) — this is a controlled-document compliance action,
-    so an unconfigured signing key is a hard failure, not a skip;
+  * stage only the one file changed and commit it signed-off (``-s``),
+    GPG-signed (``-S``) or not — see "GPG signing" below;
   * commit with a subject line of "docs(<alias>): <Action> version
     <version-no>" — the document's current version (or, for ``author``,
     the new ``--version`` if given), read from the directive before
@@ -44,8 +46,8 @@ resolves to a real commit, not an uncommitted edit) — i.e. ``docctl review``
 ran and its commit succeeded. This enforces the author -> review -> approve
 order.
 
-``approve`` additionally creates a signed tag (``git tag -s``) on the new
-commit, named ``<identifier>/<version>`` per SOP-DOCCTL's "Released
+``approve`` additionally creates a tag on the new commit — signed
+(``git tag -s``) or annotated (``git tag -a``), see "GPG signing" — named ``<identifier>/<version>`` per SOP-DOCCTL's "Released
 Versions" — the same ``<identifier>/*`` scheme ``docrefs.resolve_version``
 matches against to render the sidebar's version (``docrefs.version_scope``).
 
@@ -54,18 +56,29 @@ author is a different person than the reviewer") if the commit that set
 ``author`` (found via ``git blame`` on that line) was made by the same
 person now running ``review``, identified by committer email.
 
-``--user``/``--email`` (``review``/``approve`` only) are for reviewers and
-approvers who don't use git and just sign the PDF: the given name/email is
+``--user``/``--email`` are for reviewers and approvers who don't use git and
+just sign the PDF — and, on ``author``, for people without a git account who
+author a *record* (``classification: Record``, e.g. a training
+confirmation), never another controlled document. On ``author`` they
+require ``--force``, which is refused for anything but a Record. In all
+cases: the given name/email is
 stamped into the document instead of git's (each falling back to git config
 if only one is given), and the segregation-of-duties check applies to that
 stamped person. The commit is still signed off by the git identity actually
 committing; its body records that the action was entered on behalf of the
 stamped person, who authorized it, and that the PDF signature is the
-evidence of record, and the Reviewed-by/Approved-by trailer names that
-person.
+evidence of record, and the Authored-by/Reviewed-by/Approved-by trailer
+names that person.
 
-``--force`` overrides either check: on ``review`` it allows self-review; on
-``approve`` it allows approving without a committed review.
+``--force`` overrides a check: on ``author`` it allows authoring a Record on
+behalf of someone else (with ``--user``/``--email``); on ``review`` it
+allows self-review; on ``approve`` it allows approving without a committed
+review.
+
+``review``'s self-review check compares the reviewer (as stamped) with both
+the committer of the ``author`` commit and the author stamped into the
+document, so an author entered on someone's behalf cannot review their own
+record either.
 
 ``bump-version`` starts a new version cycle for an already-released
 controlled document (see SOP-DOCCTL's "Starting an Updated Version") —
@@ -87,6 +100,26 @@ version must already be ``major.minor``. It then, in one commit:
   * commits with subject "docs(<alias>): Bump version to
     <new-version>" and a plain ``Signed-off-by:`` trailer (like
     ``author``).
+
+GPG signing (``author``, ``review``, ``approve``, ``bump-version``):
+
+  * ``--gpg``     sign the commit (``-S``) and, for ``approve``, the tag
+                  (``-s``); a missing or unusable signing key is a hard
+                  failure, not a silent skip;
+  * ``--no-gpg``  do not sign: ``--no-gpg-sign`` on the commit, an annotated
+                  unsigned tag (``-a --no-sign``) — overrides a git config
+                  that would sign;
+  * neither       derive it from git's own configuration, exactly as git
+                  resolves it for the repository (local, then global
+                  ``~/.gitconfig``, then system): ``commit.gpgSign`` for the
+                  commit, ``tag.gpgSign`` for the tag (falling back to the
+                  commit's choice when unset). Unset means unsigned.
+
+When signing is chosen (either way), docctl first checks that git can sign
+in this repository, by signing a throwaway commit object: a run that
+cannot sign fails before the document is edited and changes nothing.
+
+The ``Signed-off-by:`` trailer (``-s``) is added in every case.
 """
 
 import argparse
@@ -381,12 +414,13 @@ def _update_git_changelog_rev_list(doc_file, rev_range):
     return True
 
 
-def _git(args, cwd, check=True):
+def _git(args, cwd, check=True, stdin=None):
     result = subprocess.run(
         ["git", *args],
         cwd=cwd,
         text=True,
         capture_output=True,
+        input=stdin,
     )
     if check and result.returncode != 0:
         raise DocctlError(f"'git {' '.join(args)}' failed:\n{result.stderr.strip()}")
@@ -425,8 +459,75 @@ def _stamped_identity(git_identity, user=None, email=None):
     return f"{name} <{mail}>", user is not None or email is not None
 
 
-def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=None):
-    """Stage ``path`` and commit signed-off (``-s``) and GPG-signed (``-S``).
+def _git_config_bool(repo_root, key):
+    """``key`` as git resolves it for ``repo_root`` (local, global, system
+    config), as a bool; None if it is not set anywhere."""
+    value = _git(["config", "--type=bool", "--get", key], cwd=repo_root, check=False)
+    return {"true": True, "false": False}.get(value)
+
+
+def _signing(args, repo_root):
+    """Decide GPG signing for this run: ``(sign_commit, sign_tag, source)``.
+
+    ``--gpg`` / ``--no-gpg`` decide both; otherwise git config does —
+    ``commit.gpgSign`` for the commit, ``tag.gpgSign`` (else the commit's
+    choice) for the tag. ``source`` says where the decision came from.
+    """
+    choice = getattr(args, "gpg", None)
+    if choice is not None:
+        return choice, choice, "--gpg" if choice else "--no-gpg"
+    commit_cfg = _git_config_bool(repo_root, "commit.gpgSign")
+    tag_cfg = _git_config_bool(repo_root, "tag.gpgSign")
+    sign_commit = bool(commit_cfg)
+    sign_tag = sign_commit if tag_cfg is None else tag_cfg
+    source = "git config commit.gpgSign" + (
+        "" if commit_cfg is not None else " (unset)"
+    )
+    if tag_cfg is not None:
+        source += ", tag.gpgSign"
+    return sign_commit, sign_tag, source
+
+
+def _check_signing(repo_root, source):
+    """Fail now — before any file is edited — if git cannot sign here.
+
+    Signs a throwaway commit object (empty tree, no parent, no ref updated)
+    through ``git commit-tree -S``: the same code path, ``gpg.format``,
+    ``gpg.program`` and ``user.signingKey`` the real commit and tag use. The
+    object is unreferenced and left to ``git gc``.
+    """
+    empty_tree = _git(["mktree"], cwd=repo_root, check=False, stdin="")
+    result = subprocess.run(
+        ["git", "commit-tree", "-S", empty_tree, "-m", "docctl signing probe"],
+        cwd=repo_root, text=True, capture_output=True,
+    )
+    if result.returncode != 0:
+        raise DocctlError(
+            f"GPG signing was requested ({source}) but git cannot sign in this "
+            f"repository — nothing was changed:\n{result.stderr.strip()}\n"
+            "Configure a signing key (git config user.signingKey, gpg.format), "
+            "or run with --no-gpg"
+        )
+
+
+def _announce_signing(args, repo_root, with_tag=False):
+    """Decide, verify and print the signing for this run — call it before
+    the document is edited, so a run that cannot sign changes nothing."""
+    sign_commit, sign_tag, source = _signing(args, repo_root)
+    what = f"commit {'GPG-signed' if sign_commit else 'not GPG-signed'}"
+    if with_tag:
+        what += f", tag {'GPG-signed' if sign_tag else 'not GPG-signed'}"
+    if sign_commit or (with_tag and sign_tag):
+        _check_signing(repo_root, source)
+    print(f"Signing: {what} (from {source})")
+    return sign_commit, sign_tag
+
+
+def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=None,
+            sign=True):
+    """Stage ``path`` and commit signed-off (``-s``), and GPG-signed
+    (``-S``) if ``sign`` — else explicitly unsigned (``--no-gpg-sign``, so a
+    ``commit.gpgSign`` config does not sign it behind ``--no-gpg``'s back).
     ``-s`` already appends a ``Signed-off-by:`` trailer using the git
     config identity (the person actually committing); pass ``trailer_key``
     to additionally record a distinct action (e.g. "Reviewed-by") when a
@@ -441,7 +542,11 @@ def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=N
     _git(["add", "--", str(path)], cwd=repo_root)
     message = f"{subject}\n"
     if on_behalf_of:
-        action = {"Reviewed-by": "Review", "Approved-by": "Approval"}.get(trailer_key, "Entry")
+        action = {
+            "Authored-by": "Authoring",
+            "Reviewed-by": "Review",
+            "Approved-by": "Approval",
+        }.get(trailer_key, "Entry")
         message += (
             f"\n{action} recorded by {identity} on behalf of {on_behalf_of}, "
             f"who authorized this entry.\n"
@@ -450,15 +555,18 @@ def _commit(repo_root, path, subject, identity, trailer_key=None, on_behalf_of=N
         )
     if trailer_key:
         message += f"\n{trailer_key}: {on_behalf_of or identity}\n"
-    _git(["commit", "-s", "-S", "-m", message], cwd=repo_root)
+    _git(["commit", "-s", "-S" if sign else "--no-gpg-sign", "-m", message], cwd=repo_root)
     sha = _git(["rev-parse", "--short", "HEAD"], cwd=repo_root)
     print(f"Committed {sha}: {subject}")
 
 
-def _tag(repo_root, name, message):
-    """Signed tag (``-s`` — see SOP-DOCCTL's "Released Versions") on HEAD."""
-    _git(["tag", "-s", name, "-m", message], cwd=repo_root)
-    print(f"Tagged {name}")
+def _tag(repo_root, name, message, sign=True):
+    """Release tag on HEAD (SOP-DOCCTL's "Released Versions"): GPG-signed
+    (``-s``) if ``sign``, else annotated and explicitly unsigned (``-a
+    --no-sign``, so a ``tag.gpgSign`` config does not sign it)."""
+    flags = ["-s"] if sign else ["-a", "--no-sign"]
+    _git(["tag", *flags, name, "-m", message], cwd=repo_root)
+    print(f"Tagged {name}" + ("" if sign else " (not GPG-signed)"))
 
 
 def _resolve(args):
@@ -531,8 +639,31 @@ def cmd_list(args):
 
 
 def cmd_author(args):
-    doc_file, repo_root, identity = _resolve(args)
+    doc_file, repo_root, committer = _resolve(args)
+    identity, on_behalf = _stamped_identity(committer, args.user, args.email)
     existing = _read_doc_control(doc_file)
+
+    if on_behalf and not args.force:
+        raise DocctlError(
+            "authoring on behalf of someone else (--user/--email) requires "
+            "--force — and is only allowed for Records"
+        )
+    if args.force:
+        if not on_behalf:
+            raise DocctlError(
+                "--force on author only applies together with --user/--email "
+                "(authoring a Record for someone without a git account)"
+            )
+        if existing.get("classification") != "Record":
+            raise DocctlError(
+                f"{args.document_id} is classified as "
+                f"{existing.get('classification') or 'unclassified'!r}, not a "
+                "Record — only Records may be authored on behalf of someone "
+                "without a git account; a controlled document's author commits "
+                "it themselves"
+            )
+
+    sign_commit, _ = _announce_signing(args, repo_root)
 
     updates = {"author": identity}
     if args.doc_version:
@@ -546,7 +677,10 @@ def cmd_author(args):
         repo_root,
         doc_file,
         _subject("Author", args.document_id, version),
-        identity,
+        committer,
+        "Authored-by" if on_behalf else None,
+        on_behalf_of=identity if on_behalf else None,
+        sign=sign_commit,
     )
 
 
@@ -556,13 +690,23 @@ def cmd_review(args):
     existing = _require(doc_file, args.document_id, "author", "author")
 
     if not args.force:
+        reviewer_email = _identity_email(identity)
         author_email = _field_committer_email(repo_root, doc_file, "author")
-        if author_email and author_email == _identity_email(identity):
+        if author_email and author_email == reviewer_email:
             raise DocctlError(
                 f"the 'author' commit for {args.document_id} was made by you "
                 f"({author_email}) — a reviewer must be a different person "
                 "from the author (pass --force to override)"
             )
+        stamped_author = existing.get("author", "")
+        if stamped_author and _identity_email(stamped_author) == reviewer_email:
+            raise DocctlError(
+                f"{args.document_id}'s author is {stamped_author} — a reviewer "
+                "must be a different person from the author (pass --force to "
+                "override)"
+            )
+
+    sign_commit, _ = _announce_signing(args, repo_root)
 
     _update_doc_control(doc_file, {"reviewed_by": identity})
     print(f"Updated {doc_file}: reviewed_by = {identity}")
@@ -574,6 +718,7 @@ def cmd_review(args):
         committer,
         "Reviewed-by",
         on_behalf_of=identity if on_behalf else None,
+        sign=sign_commit,
     )
 
 
@@ -612,6 +757,8 @@ def cmd_approve(args):
             )
         updates["effective_date"] = args.effective_date
 
+    sign_commit, sign_tag = _announce_signing(args, repo_root, with_tag=True)
+
     _update_doc_control(doc_file, updates)
     print(f"Updated {doc_file}: " + ", ".join(f"{k} = {v}" for k, v in updates.items()))
 
@@ -623,8 +770,9 @@ def cmd_approve(args):
         committer,
         "Approved-by",
         on_behalf_of=identity if on_behalf else None,
+        sign=sign_commit,
     )
-    _tag(repo_root, f"{args.tag_prefix}/{version}", subject)
+    _tag(repo_root, f"{args.tag_prefix}/{version}", subject, sign=sign_tag)
 
 
 def _bump(version, major):
@@ -658,6 +806,8 @@ def cmd_bump_version(args):
     old_version = existing.get("version", "")
     new_version = _bump(old_version, args.major)
 
+    sign_commit, _ = _announce_signing(args, repo_root)
+
     _update_doc_control(doc_file, {"version": new_version})
     _remove_doc_control_fields(doc_file, {"author", "reviewed_by", "approved_by", "approval_date"})
 
@@ -674,7 +824,30 @@ def cmd_bump_version(args):
     )
 
     subject = _subject(f"Bump version to {new_version}", args.document_id, None)
-    _commit(repo_root, doc_file, subject, identity)
+    _commit(repo_root, doc_file, subject, identity, sign=sign_commit)
+
+
+def _add_gpg_options(subparser):
+    """``--gpg`` / ``--no-gpg``: explicit choice; neither = git config."""
+    group = subparser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--gpg",
+        dest="gpg",
+        action="store_const",
+        const=True,
+        default=None,
+        help="GPG-sign the commit (and, for approve, the tag); fails if no "
+        "signing key is usable",
+    )
+    group.add_argument(
+        "--no-gpg",
+        dest="gpg",
+        action="store_const",
+        const=False,
+        help="do not GPG-sign, even if git config (commit.gpgSign / "
+        "tag.gpgSign) says so. Default without --gpg/--no-gpg: as git "
+        "config says (local repo, then ~/.gitconfig); unset = unsigned",
+    )
 
 
 def main(argv=None):
@@ -708,6 +881,24 @@ def main(argv=None):
         metavar="VERSION",
         help="also overwrite the document's version on the doc_control directive",
     )
+    p_author.add_argument(
+        "--force",
+        action="store_true",
+        help="allow authoring on behalf of someone without a git account "
+        "(with --user/--email) — Records only",
+    )
+    p_author.add_argument(
+        "--user",
+        metavar="NAME",
+        help="stamp this name as author instead of git's user.name — needs "
+        "--force, Records only; the commit records it as done on their behalf",
+    )
+    p_author.add_argument(
+        "--email",
+        metavar="EMAIL",
+        help="stamp this email instead of git's user.email (see --user)",
+    )
+    _add_gpg_options(p_author)
     p_author.set_defaults(func=cmd_author)
 
     p_review = sub.add_parser("review", help="set reviewed_by and commit")
@@ -729,6 +920,7 @@ def main(argv=None):
         metavar="EMAIL",
         help="stamp this email instead of git's user.email (see --user)",
     )
+    _add_gpg_options(p_review)
     p_review.set_defaults(func=cmd_review)
 
     p_approve = sub.add_parser("approve", help="set approved_by/approval_date and commit")
@@ -756,6 +948,7 @@ def main(argv=None):
         metavar="EMAIL",
         help="stamp this email instead of git's user.email (see --user)",
     )
+    _add_gpg_options(p_approve)
     p_approve.set_defaults(func=cmd_approve)
 
     p_bump = sub.add_parser(
@@ -773,6 +966,7 @@ def main(argv=None):
         action="store_true",
         help="bump the minor version (x.Y -> x.Y+1) — default",
     )
+    _add_gpg_options(p_bump)
     p_bump.set_defaults(func=cmd_bump_version)
 
     args = parser.parse_args(argv)
