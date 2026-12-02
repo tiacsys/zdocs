@@ -145,6 +145,10 @@ def configure(
         # an extension list that varied by builder would make the two build
         # stages' configs differ and invalidate the doctree cache between them.
         "latexinclude",
+        # The `registry-list` directive: the documents of one registry group
+        # as a generated table, instead of a hand-kept list that every branch
+        # adding a document edits (and conflicts in).
+        "registry_list",
     ]
     if _zephyr_base:
         # Assembles the Sphinx source tree by copying the document's own files
@@ -402,6 +406,8 @@ def configure(
     if refs is not None:
         # Consumed by the cross-document navigation in the page template.
         namespace["html_context"] = {"reference_groups": refs.reference_groups}
+        # The documents of every group, for the `registry-list` directive.
+        namespace["zdocs_registry_lists"] = getattr(refs, "registry_lists", {})
 
     if refs is not None:
         # The XML and HTML of each Doxygen document, by registry id

@@ -136,6 +136,20 @@ is the repository whose tags give the version, ``--west`` the west workspace
 for a ``version_project:``. Exit code 1 if no document has that name. The
 other ``docrefs.py`` subcommands are called by the CMake build, not by hand.
 
+``docrefs.py sources`` — what the registry is read from
+---------------------------------------------------------
+
+.. code-block:: console
+
+   $ python3 <zdocs>/scripts/docrefs.py sources --registry documents.yaml
+
+Prints, one path per line, ``documents.yaml``, every drop-in
+``document.yaml`` of its ``scan: true`` groups and the folders those groups
+scan (:ref:`registry-dropins`). :external+zdocs-api:cmake:command:`add_docs_from_registry <command:add_docs_from_registry>`
+makes them re-configure dependencies, so a new or changed drop-in, or a new
+document folder, re-runs CMake. Warns on stderr about a document folder in
+such a group that has no ``document.yaml`` yet.
+
 ``doccheck.py`` — cross-reference integrity gate
 ----------------------------------------------------
 

@@ -85,6 +85,34 @@ reconstructs your authored directory from ``confdir`` and ``docname``
 specifically so that ``..`` means what it looks like it means. A missing file
 is a build error naming the resolved path, not a silently empty include.
 
+``.. registry-list::``
+----------------------
+
+The documents of one registry group, as a table generated from the merged
+registry (``documents.yaml`` plus the group's drop-ins, see
+:ref:`registry-dropins`) — instead of a list kept by hand, which every branch
+adding a document edits and which then conflicts on merge.
+
+.. code-block:: rst
+
+   .. registry-list:: tool-validation
+      :columns: identifier, title
+      :empty-text: No tool validated yet.
+
+``:columns:``
+   Comma-separated, in order, from ``identifier``, ``title``, ``alias``.
+   Default ``identifier, title``.
+
+``:empty-text:``
+   Shown instead of the table for a group without documents. Default "No
+   documents registered."
+
+Rows follow the group's ``order``. The current document is listed too,
+unlinked. In HTML a title links its document, like the navigation; in every
+other builder it is plain text. A page using the directive is re-read on
+every build, so a new drop-in shows without a clean build. An unknown group
+is a warning.
+
 ``.. testmodule::``, ``.. testreport::``, ``.. twisterinfo::``
 ------------------------------------------------------------------
 

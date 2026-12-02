@@ -119,9 +119,69 @@ Each entry in ``groups:``:
    regardless of how many links it has).
 
 ``dir``
-   A subdirectory name, read only by ``docctl.py`` as the middle segment of
-   the ``docs_root``-based path above (unit test:
-   ``test_docctl_identity.py``).
+   A subdirectory name, read by ``docctl.py`` as the middle segment of the
+   ``docs_root``-based path above (unit test: ``test_docctl_identity.py``),
+   and the folder a ``scan: true`` group scans.
+
+``scan``
+   ``true`` or ``false`` (default). With ``true``, every sub-folder of
+   ``<docs_root>/<dir>`` that holds a ``document.yaml`` is a document of this
+   group — see `Drop-in documents`_. Needs ``dir``.
+
+``defaults``
+   A mapping of document fields applied to this group's drop-in documents
+   before their own ``document.yaml`` (which wins). ``{alias}`` in a string
+   value is replaced by the document alias, e.g. ``path: "{alias}/html"``.
+
+``order``
+   ``asc`` (default) or ``desc``: the order of the group's documents in the
+   navigation and in ``registry-list`` — registry order, or reversed (e.g.
+   release notes, newest first).
+
+.. _registry-dropins:
+
+Drop-in documents
+-----------------
+
+A document of a ``scan: true`` group may be registered by a
+``document.yaml`` in its own source folder,
+``<docs_root>/<group dir>/<alias>/document.yaml``, instead of an entry in
+``documents.yaml`` — like the drop-in files of ``/etc/udev/rules.d``. Two
+branches that each add a document then touch different files and merge
+without conflict.
+
+.. code-block:: yaml
+
+   # documents.yaml
+   groups:
+     - id: tool-validation
+       title: "Records: Tool Validations"
+       dir: records/tool-validation
+       scan: true
+       defaults:
+         builders: [html, latex]
+         prefix: "{alias}"
+         path: "{alias}/html"
+
+   # records/tool-validation/tval-west/document.yaml
+   title: "Tool Validation: west"
+   document_id: MDR.TF.00.07.08.WEST
+
+- The folder name is the document alias; the drop-in does not repeat it.
+- ``group`` and ``doc_dir`` are implied by where the file lives; a drop-in
+  that sets either is rejected. ``doc_dir`` is set to
+  ``<docs_root>/<dir>/<alias>``, so every reader finds the folder.
+- Otherwise a drop-in holds the same fields as a `document entry
+  <registry-documents_>`_, after the group's ``defaults``.
+- Drop-ins follow the group's entries in ``documents.yaml``, in folder-name
+  order. Folders whose name starts with ``.`` or ``_`` are skipped; a folder
+  without ``document.yaml`` is not a document (``docrefs.py sources`` warns
+  about it).
+- A document registered both in ``documents.yaml`` and by a drop-in, or two
+  documents with one identifier, are errors.
+- Every reader sees the merged registry: :external+zdocs-api:py:func:`docrefs.registry_data`
+  (``conf.py``, ``docrefs.py manifest``, ``docctl``). CMake re-configures when
+  a drop-in changes or a document folder is added (``docrefs.py sources``).
 
 .. _registry-documents:
 

@@ -178,6 +178,35 @@ function(add_docs_from_registry)
   # above unwatched whenever every changed field belongs to such a document.
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARGS_REGISTRY})
 
+  # ...and whenever a drop-in document.yaml of a `scan: true` group changes,
+  # or a document folder is added to or removed from such a group (the
+  # scanned folder's own timestamp changes). `docrefs.py sources` lists both,
+  # one path per line, and warns about document folders without a drop-in.
+  execute_process(
+    COMMAND
+      ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../scripts/docrefs.py sources
+      --registry ${ARGS_REGISTRY}
+    OUTPUT_VARIABLE _zdocs_sources
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_VARIABLE _zdocs_sources_err
+    RESULT_VARIABLE _zdocs_sources_res
+  )
+  if(NOT _zdocs_sources_res EQUAL 0)
+    message(
+      FATAL_ERROR
+      "add_docs_from_registry(): could not list the registry sources of "
+      "${ARGS_REGISTRY} (docrefs.py sources exited ${_zdocs_sources_res}):\n"
+      "${_zdocs_sources_err}"
+    )
+  endif()
+  if(_zdocs_sources_err)
+    message(WARNING "${_zdocs_sources_err}")
+  endif()
+  if(_zdocs_sources)
+    string(REPLACE "\n" ";" _zdocs_sources "${_zdocs_sources}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_zdocs_sources})
+  endif()
+
   string(JSON _zdocs_doc_count LENGTH "${_zdocs_manifest_json}")
   if(_zdocs_doc_count EQUAL 0)
     return()

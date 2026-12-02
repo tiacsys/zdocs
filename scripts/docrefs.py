@@ -101,8 +101,147 @@ def _registry(registry):
         raise ValueError("docrefs: a registry path (documents.yaml) is required")
     with open(registry) as f:
         data = yaml.safe_load(f)
+    _expand_scans(data, Path(registry))
     _validate(data)
     return data
+
+
+def registry_data(registry):
+    """The registry as every consumer must see it: ``documents.yaml`` with the
+    drop-in documents of its ``scan: true`` groups merged in, validated.
+
+    The one loader for all readers (``conf.py`` via `load`, CMake via
+    `manifest`, ``docctl``, a consumer's own build script): reading the YAML
+    file directly would miss the drop-in documents."""
+    return _registry(registry)
+
+
+# -- Drop-in documents: groups with `scan: true` ------------------------------
+#
+# A document of a `scan: true` group may be registered by a small
+# `document.yaml` in its own source folder, <docs_root>/<group dir>/<alias>/,
+# instead of an entry in documents.yaml — so documents added on parallel
+# branches do not all edit (and conflict in) the one registry file, like the
+# drop-in files of /etc/udev/rules.d. The folder name is the alias; the group
+# and the folder are implied; the group's `defaults:` fill in what the
+# drop-in leaves out.
+
+#: The drop-in file name, in each document folder of a `scan: true` group.
+SCAN_FILE = "document.yaml"
+
+#: Keys a drop-in must not set: both are implied by where the file lives.
+_SCAN_IMPLIED_KEYS = ("group", "doc_dir")
+
+#: Group ``order:`` values: the registry order of its documents, or reversed.
+_GROUP_ORDERS = ("asc", "desc")
+
+
+def _docs_root(data):
+    """``docs_root``: where the group folders live, relative to the registry
+    (default ``docs``, as for ``docctl``)."""
+    return data.get("docs_root", "docs")
+
+
+def _scan_folders(data, registry):
+    """``[(group, folder Path, document.yaml Path or None)]`` for every
+    document folder of every ``scan: true`` group, in group order and, within
+    a group, in folder-name order. Folders whose name starts with ``.`` or
+    ``_`` are skipped."""
+    found = []
+    for group in data.get("groups") or []:
+        scan = group.get("scan", False)
+        if not isinstance(scan, bool):
+            raise ValueError(
+                f"docrefs: group '{group.get('id')}' has scan '{scan}', which is "
+                f"not a boolean (true/false)"
+            )
+        if not scan:
+            continue
+        if not group.get("dir"):
+            raise ValueError(
+                f"docrefs: group '{group.get('id')}' has 'scan: true' but no "
+                f"'dir:' — name the folder whose sub-folders hold the "
+                f"{SCAN_FILE} drop-ins"
+            )
+        scan_dir = registry.parent / _docs_root(data) / group["dir"]
+        if not scan_dir.is_dir():
+            continue
+        for folder in sorted(scan_dir.iterdir(), key=lambda p: p.name):
+            if not folder.is_dir() or folder.name[:1] in (".", "_"):
+                continue
+            dropin = folder / SCAN_FILE
+            found.append((group, folder, dropin if dropin.is_file() else None))
+    return found
+
+
+def _expand_scans(data, registry):
+    """Merge the drop-in documents of the ``scan: true`` groups into
+    ``data["documents"]``, after the entries of documents.yaml."""
+    if data.get("documents") is None:
+        data["documents"] = {}
+    documents = data["documents"]
+    for group in data.get("groups") or []:
+        defaults = group.get("defaults")
+        if defaults is not None and not isinstance(defaults, dict):
+            raise ValueError(
+                f"docrefs: group '{group.get('id')}' has defaults '{defaults}' — "
+                f"use a mapping of document fields"
+            )
+    for group, folder, dropin in _scan_folders(data, registry):
+        if dropin is None:
+            continue  # not (yet) a document; see `scan_sources`
+        alias = folder.name
+        with open(dropin, encoding="utf-8") as f:
+            meta = yaml.safe_load(f) or {}
+        if not isinstance(meta, dict):
+            raise ValueError(f"docrefs: {dropin} must be a mapping of document fields")
+        if "documents" in meta or "groups" in meta:
+            raise ValueError(
+                f"docrefs: {dropin} looks like a whole registry — a {SCAN_FILE} "
+                f"holds the fields of its one document (title, document_id, "
+                f"builders, ...), the folder name '{alias}' is its alias"
+            )
+        implied = sorted(k for k in _SCAN_IMPLIED_KEYS if k in meta)
+        if implied:
+            raise ValueError(
+                f"docrefs: {dropin} sets {implied} — a drop-in's group and folder "
+                f"are implied by where it lives (group '{group['id']}', folder "
+                f"'{alias}')"
+            )
+        if alias in documents:
+            raise ValueError(
+                f"docrefs: document '{alias}' is registered twice: in the "
+                f"registry and by {dropin}"
+            )
+        entry = {
+            key: value.format(alias=alias) if isinstance(value, str) else value
+            for key, value in (group.get("defaults") or {}).items()
+        }
+        entry.update(meta)
+        entry["group"] = group["id"]
+        entry["doc_dir"] = Path(_docs_root(data), group["dir"], alias).as_posix()
+        documents[alias] = entry
+
+
+def scan_sources(registry):
+    """What the merged registry is read from: ``(files, dirs, unregistered)``
+    — the registry and every drop-in, the folders scanned (a new document
+    folder changes them), and the document folders of a ``scan: true`` group
+    that have no drop-in yet. For a build system's re-configure dependencies
+    and for a consumer's checks."""
+    registry = Path(registry)
+    with open(registry) as f:
+        data = yaml.safe_load(f)
+    folders = _scan_folders(data, registry)
+    files = [registry] + [d for _, _, d in folders if d is not None]
+    dirs = []
+    for group in data.get("groups") or []:
+        if group.get("scan") and group.get("dir"):
+            scan_dir = registry.parent / _docs_root(data) / group["dir"]
+            if scan_dir.is_dir():
+                dirs.append(scan_dir)
+    unregistered = [folder for _, folder, d in folders if d is None]
+    return files, dirs, unregistered
 
 
 #: Group ``mode:`` values (see documents.yaml's per-group field docs):
@@ -394,6 +533,12 @@ def _validate(data):
                 f"docrefs: group '{group['id']}' has mode '{mode}', which is "
                 f"not one of {_GROUP_MODES}"
             )
+        order = group.get("order", "asc")
+        if order not in _GROUP_ORDERS:
+            raise ValueError(
+                f"docrefs: group '{group['id']}' has order '{order}', which is "
+                f"not one of {_GROUP_ORDERS}"
+            )
         display = group.get("display", "disabled_collapsing")
         if display not in _GROUP_DISPLAYS:
             raise ValueError(
@@ -573,13 +718,14 @@ def _validate(data):
 
 
 def _groups(data):
-    """Ordered ``[{id, title, mode, display}]`` from the registry ``groups:`` list."""
+    """Ordered ``[{id, title, mode, display, order}]`` from the registry ``groups:`` list."""
     return [
         {
             "id": g["id"],
             "title": g["title"],
             "mode": g.get("mode", "exclude_if_selected"),
             "display": g.get("display", "disabled_collapsing"),
+            "order": g.get("order", "asc"),
         }
         for g in data["groups"]
     ]
@@ -589,7 +735,9 @@ def grouped_links(this_doc, data, href_fn):
     """Ordered grouped cross-document links for ``this_doc``.
 
     Returns ``[{"id", "title", "mode", "display", "links": [{"label", "href"}]}]``:
-      * groups in registry ``groups:`` order; documents in registry order;
+      * groups in registry ``groups:`` order; documents in registry order
+        (drop-ins after the entries of documents.yaml), reversed for a group
+        with ``order: desc``;
       * groups with ``display: "no-display"`` are dropped entirely, as are
         groups left empty after filtering (no dangling heading);
       * ``label`` is the document ``title``; ``href`` is ``href_fn(doc_id, meta)``;
@@ -614,6 +762,8 @@ def grouped_links(this_doc, data, href_fn):
                     "href": href_fn(doc_id, meta),
                 }
             )
+        if group["order"] == "desc":
+            links.reverse()
         if links:
             result.append(
                 {
@@ -932,8 +1082,13 @@ class Refs:
         pdf_peers=None,
         document_id=None,
         document_alias=None,
+        registry_lists=None,
     ):
         self.reference_groups = reference_groups
+        #: ``{group id: {title, documents: [{alias, identifier, title, href,
+        #: this}]}}`` — every group's documents, for the ``registry-list``
+        #: directive.
+        self.registry_lists = registry_lists or {}
         self.intersphinx_mapping = intersphinx_mapping
         self.needs_external_needs = needs_external_needs
         self.doxylink = doxylink
@@ -1165,6 +1320,26 @@ def load(this_doc=None, registry=None):
 
     reference_groups = grouped_links(this_doc, data, _nav_href)
 
+    # The `registry-list` directive's data: every group's documents —
+    # including this one, in the group's order — with the nav's links.
+    registry_lists = {}
+    for group in _groups(data):
+        items = [
+            {
+                "alias": document_alias(doc_id, meta),
+                "identifier": document_id(doc_id, meta),
+                "title": meta.get("title", doc_id),
+                "href": _nav_href(doc_id, meta) if doc_id != this_doc else "",
+                "this": doc_id == this_doc,
+            }
+            for doc_id, meta in documents.items()
+            if meta.get("group") == group["id"]
+            and (doc_id == this_doc or meta.get("kind") in _REMOTE_KINDS or doc_id in rel_urls)
+        ]
+        if group["order"] == "desc":
+            items.reverse()
+        registry_lists[group["id"]] = {"title": group["title"], "documents": items}
+
     if check_external_urls:
         for doc_id, meta in documents.items():
             if meta.get("kind") not in ("external", "sphinx-external", "doxygen-external"):
@@ -1319,6 +1494,7 @@ def load(this_doc=None, registry=None):
         pdf_peers=pdf_peers,
         document_id=document_id(this_doc, this_meta) if this_doc else None,
         document_alias=document_alias(this_doc, this_meta) if this_doc else None,
+        registry_lists=registry_lists,
     )
 
 
@@ -1717,6 +1893,21 @@ def _cli(argv=None):
         help="path to the document registry (documents.yaml)",
     )
 
+    p_sources = sub.add_parser(
+        "sources",
+        help="print the files and folders the registry is read from",
+        description="Print documents.yaml, every drop-in "
+        f"{SCAN_FILE} of its 'scan: true' groups and the folders scanned, one "
+        "path per line — for CMake's re-configure dependencies. Warns on "
+        f"stderr about document folders without a {SCAN_FILE}.",
+    )
+    p_sources.add_argument(
+        "--registry",
+        metavar="documents.yaml",
+        required=True,
+        help="path to the document registry (documents.yaml)",
+    )
+
     p_needs_tag = sub.add_parser(
         "needs-tag",
         help="write a document's needs as a Doxygen tag file",
@@ -1818,6 +2009,16 @@ def _cli(argv=None):
         sys.stdout.write("TRUE" if xml_enabled(args.registry) else "FALSE")
     elif args.command == "manifest":
         sys.stdout.write(json.dumps(manifest(args.registry)))
+    elif args.command == "sources":
+        files, dirs, unregistered = scan_sources(args.registry)
+        for path in files + dirs:
+            sys.stdout.write(f"{path}\n")
+        for folder in unregistered:
+            print(
+                f"docrefs: WARNING: {folder} is in a 'scan: true' group but has "
+                f"no {SCAN_FILE} — it is not a document (yet)",
+                file=sys.stderr,
+            )
     elif args.command == "needs-tag":
         try:
             needs_tag(args.doc_id, args.deploy_dir, args.registry)

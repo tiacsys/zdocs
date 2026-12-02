@@ -129,8 +129,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
@@ -160,9 +158,12 @@ class DocctlError(Exception):
 
 
 def _load_registry(registry_path):
-    with open(registry_path, encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-    return data
+    """The merged, validated registry (documents.yaml plus the drop-in
+    ``document.yaml`` files of its ``scan: true`` groups)."""
+    try:
+        return docrefs.registry_data(registry_path)
+    except ValueError as e:
+        raise DocctlError(str(e)) from e
 
 
 def _alias_for(data, name):
