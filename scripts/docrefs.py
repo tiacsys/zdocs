@@ -242,7 +242,7 @@ def scan_sources(registry):
     """What the merged registry is read from: ``(files, dirs, unregistered)``
     — the registry and every drop-in, the folders scanned (a new document
     folder changes them), and the document folders of a ``scan: true`` group
-    that have no drop-in yet. For a build system's re-configure dependencies
+    that have no drop-in yet and no entry in documents.yaml either. For a build system's re-configure dependencies
     and for a consumer's checks."""
     registry = Path(registry)
     with open(registry) as f:
@@ -255,7 +255,12 @@ def scan_sources(registry):
             scan_dir = registry.parent / _docs_root(data) / group["dir"]
             if scan_dir.is_dir():
                 dirs.append(scan_dir)
-    unregistered = [folder for _, folder, d in folders if d is None]
+    # A folder registered by an entry in documents.yaml itself (e.g. one that
+    # predates its group's `scan: true`) is a document, not a missing drop-in.
+    registered = set((data.get("documents") or {}))
+    unregistered = [
+        folder for _, folder, d in folders if d is None and folder.name not in registered
+    ]
     return files, dirs, unregistered
 
 

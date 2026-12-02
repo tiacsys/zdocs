@@ -223,3 +223,12 @@ def test_in_latex_the_titles_are_plain_text(make_app, tmp_path):
     tex = next(Path(app.outdir).glob("*.tex")).read_text()
     assert "Tool Validation: CMake" in tex
     assert "tval-cmake/html/index.html" not in tex
+
+
+def test_a_folder_registered_in_documents_yaml_is_not_a_missing_dropin(registry, tmp_path):
+    # tval-root is an entry of documents.yaml in the scan group, with no drop-in.
+    _dropin(tmp_path, "records/tool-validation", "tval-root", None)
+    docs = docrefs.registry_data(registry)["documents"]
+    assert "tval-root" in docs
+    _, _, unregistered = docrefs.scan_sources(registry)
+    assert unregistered == []
