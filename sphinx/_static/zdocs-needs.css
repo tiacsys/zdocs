@@ -51,7 +51,6 @@
     --zd-text: #1d2329;
     --zd-id: #2b3a4a;
     --zd-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-    --zd-preview-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.12);
     /* The pills and the adequacy chips: good, failing, a gap, not judged */
     --zd-ok-text: #116329;   --zd-ok-bg: #dafbe1;   --zd-ok-line: #1a7f37;
     --zd-bad-text: #a40e26;  --zd-bad-bg: #ffebe9;  --zd-bad-line: #cf222e;
@@ -71,7 +70,6 @@ html.dark-mode {
     --zd-text: #d6d6d6;
     --zd-id: #f2f2f2;
     --zd-shadow: none;
-    --zd-preview-shadow: 0 6px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--zd-border);
     --zd-ok-text: #7ee787;   --zd-ok-bg: rgba(46, 160, 67, 0.15);   --zd-ok-line: #3fb950;
     --zd-bad-text: #ffa198;  --zd-bad-bg: rgba(248, 81, 73, 0.15);  --zd-bad-line: #f85149;
     --zd-gap-text: #e3b341;  --zd-gap-bg: rgba(187, 128, 0, 0.15);  --zd-gap-line: #d29922;
@@ -434,26 +432,13 @@ table.need.need.need[class*=" needs_layout_zdocs"] .zd-adq-ok { background: var(
 table.need.need.need[class*=" needs_layout_zdocs"] .zd-adq-miss { background: var(--zd-bad-bg); color: var(--zd-bad-text); }
 table.need.need.need[class*=" needs_layout_zdocs"] .zd-adq-none { background: var(--zd-off-bg); color: var(--zd-off-text); }
 
-/* -- Preview: the popup of zdocs-need-preview.js ----------------------------- */
+/* -- Preview: a need card in the popup of zdocs-link-preview.js ------------- */
 
 /*
- * A copy of the linked need card. The script puts the popup in .rst-content,
- * where the card rules start.
+ * zdocs-link-preview.css styles the popup. The script puts the popup in
+ * .rst-content, where the card rules start.
  */
-.zd-preview {
-    position: fixed;
-    z-index: 1000;
-    width: min(640px, calc(100vw - 32px));
-    max-height: min(420px, 60vh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    background: var(--zd-card-bg);
-    border-radius: 6px;
-    box-shadow: var(--zd-preview-shadow);
-}
-.zd-preview[hidden] {
-    display: none;
-}
+
 /* The card fills the popup: no margin, and the popup gives the shadow. It
  * clips nothing itself, so that the head can stick to the top of the popup. */
 .rst-content .zd-preview table.need.need.need.need {

@@ -21,11 +21,11 @@ sphinx-needs has rendered the needs of a page, the extension adds
 has the field (``zd-status-passed``, ``zd-verdict-partial``), so that the card
 can color the pill. The need data does not change.
 
-**A preview of the linked need.** The extension adds ``zdocs-need-preview.js``
-to each page. When the pointer stays on a link in a card, and the link goes
-to another card, a popup shows a copy of that card. The script fetches the
-target page in the browser, so it needs a page served over HTTP; a page
-opened as ``file://`` gets previews of the needs on the same page only.
+**A preview of the linked need.** The extension loads `link_preview`: when
+the pointer stays on a link to a need, a popup shows a copy of the card. The
+extension gives each link whose fragment is the id of a need the class
+`NEED_REF_CLASS`, and in HTML also `link_preview.XREF_CLASS`. So a link in a
+card or in the text to a need of another document gets a popup too.
 
 **The card in a PDF.** CSS does not reach LaTeX: there, sphinx-needs writes a
 card as a table of grey rows. In a LaTeX build the extension replaces the
@@ -49,11 +49,10 @@ import math
 import re
 from pathlib import Path
 
+import link_preview
 from docutils import nodes
 
 CSS_NAME = "zdocs-need-types.css"
-JS_NAME = "zdocs-need-preview.js"
-_JS_SOURCE = Path(__file__).resolve().parents[1] / "_static" / JS_NAME
 
 #: A CSS color as needs_config.toml gives it: #rgb(a) / #rrggbb(aa) or a name.
 _COLOR = re.compile(r"^(#([0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+)$")
@@ -74,9 +73,8 @@ def type_colors_css(types):
     return "\n".join(rules) + "\n"
 
 
-#: The class of a link in a card that goes to a need: the preview script
-#: takes only these links, and so fetches no page that has no card (a
-#: Doxygen source listing or API page).
+#: The class of a link that goes to a need. In HTML, such a link also gets
+#: ``link_preview.XREF_CLASS``, so that it gets a popup.
 NEED_REF_CLASS = "zd-need-ref"
 
 #: The fields that a card shows as a pill: the engine's status and verdict.
@@ -106,15 +104,20 @@ def _add_status_classes(app, doctree, docname):
             cls = status_class(need.get(field), field)
             if cls and cls not in table["classes"]:
                 table["classes"].append(cls)
-        _mark_need_refs(table, needs)
+    _mark_need_refs(doctree, needs, preview=link_preview.enabled(app))
 
 
-def _mark_need_refs(table, needs):
-    """Give each link in ``table`` whose fragment is a need id `NEED_REF_CLASS`."""
-    for ref in table.findall(nodes.reference):
+def _mark_need_refs(doctree, needs, preview=False):
+    """Give each link in ``doctree`` whose fragment is a need id
+    `NEED_REF_CLASS`, and with ``preview`` also ``link_preview.XREF_CLASS``."""
+    for ref in doctree.findall(nodes.reference):
         fragment = ref.get("refid") or ref.get("refuri", "").partition("#")[2]
-        if fragment and fragment in needs and NEED_REF_CLASS not in ref["classes"]:
+        if not fragment or fragment not in needs:
+            continue
+        if NEED_REF_CLASS not in ref["classes"]:
             ref["classes"].append(NEED_REF_CLASS)
+        if preview:
+            link_preview.mark(ref)
 
 
 # -- The card in a PDF ---------------------------------------------------------
@@ -357,21 +360,16 @@ def _write(app, exception):
     path = static / CSS_NAME
     if not path.exists() or path.read_text() != css:
         path.write_text(css)
-    # zdocs_conf has the zdocs _static in html_static_path, so the file is
-    # there already; a document without zdocs_conf gets it here.
-    js = _JS_SOURCE.read_text()
-    path = static / JS_NAME
-    if not path.exists() or path.read_text() != js:
-        path.write_text(js)
 
 
 def _add_files(app):
     if app.builder.format == "html":
         app.add_css_file(CSS_NAME)
-        app.add_js_file(JS_NAME)
 
 
 def setup(app):
+    # The preview of a linked need.
+    app.setup_extension("link_preview")
     app.add_node(zd_need, latex=(visit_zd_need, depart_zd_need))
     app.add_node(zd_need_title, latex=(visit_zd_need_title, depart_zd_need_title))
     app.add_node(zd_need_field, latex=(visit_zd_need_field, depart_zd_need_field))

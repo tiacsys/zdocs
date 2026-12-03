@@ -6,12 +6,12 @@
 
 from pathlib import Path
 
+import link_preview
 import need_cards
 import pytest
+from link_preview import XREF_CLASS
 from need_cards import (
-    _JS_SOURCE,
     CSS_NAME,
-    JS_NAME,
     NEED_REF_CLASS,
     status_class,
     type_colors_css,
@@ -53,10 +53,16 @@ def test_the_page_links_the_css_and_the_build_writes_it(app):
 
 @pytest.mark.sphinx("html", srcdir=_ROOT)
 def test_the_page_loads_the_preview_script(app):
-    # The root has no zdocs_conf, so no zdocs _static in html_static_path.
+    # need_cards loads link_preview. The root has no zdocs_conf, so no zdocs
+    # _static in html_static_path: the build writes the files.
     app.build()
-    assert f'src="_static/{JS_NAME}' in (Path(app.outdir) / "index.html").read_text()
-    assert (Path(app.outdir) / "_static" / JS_NAME).read_text() == _JS_SOURCE.read_text()
+    html = (Path(app.outdir) / "index.html").read_text()
+    for name, source in (
+        (link_preview.JS_NAME, link_preview._JS_SOURCE),
+        (link_preview.CSS_NAME, link_preview._CSS_SOURCE),
+    ):
+        assert f"_static/{name}" in html
+        assert (Path(app.outdir) / "_static" / name).read_text() == source.read_text()
 
 
 @pytest.mark.parametrize(
@@ -94,8 +100,19 @@ def test_only_a_link_to_a_need_gets_the_need_ref_class(app):
         return spec[spec.rfind("<a ", 0, end):end]
 
     assert NEED_REF_CLASS in link('href="#REQ_1"')  # the links field of SPEC_1
+    assert XREF_CLASS in link('href="#REQ_1"')  # so it gets a popup
     assert NEED_REF_CLASS not in link("main_8c_source.html#l00042")
-    assert f"a.{NEED_REF_CLASS}" in _JS_SOURCE.read_text()
+    assert XREF_CLASS not in link("main_8c_source.html#l00042")
+
+
+@pytest.mark.sphinx("html", srcdir=_ROOT)
+def test_a_need_link_in_the_text_gets_the_classes(app):
+    app.build()
+    html = (Path(app.outdir) / "index.html").read_text()
+    text = html[html.index("The text links to a need"):]
+    a = text[text.index("<a "):text.index(">", text.index("<a "))]
+    assert 'href="#REQ_1"' in a
+    assert NEED_REF_CLASS in a and XREF_CLASS in a
 
 
 # -- The card in a PDF ---------------------------------------------------------

@@ -136,6 +136,10 @@ def configure(
         # type, from the needs configuration (one small CSS file), and a class
         # for the status of each need.
         "need_cards",
+        # A popup with a preview of the target of a cross-reference (a
+        # section, a page, a figure, a term, a need). need_cards loads it
+        # too; it is here so that the list says what a page gets.
+        "link_preview",
         # In a PDF, a link to a local server or a relative HTML path (which
         # has no target next to the PDF) is written as text, with a warning.
         "pdf_links",

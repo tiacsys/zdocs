@@ -615,24 +615,14 @@ least 4.5:1 (WCAG AA) on the head for any type color, in both themes. If you
 change ``--zd-card-head`` or ``--zd-accent-*``, check the contrast of your
 type colors again.
 
-``need_cards`` also adds ``zdocs-need-preview.js`` to each page. When the
-pointer stays on a link in a card, and the link goes to another need card, a
-popup shows a copy of that card: the head, then the fields, then the text. The
-link can go to a page of this document or of another one. The script fetches
-the target page when the popup first opens and keeps it for the next link to
-the same page. Only a link that goes to a need gets a popup: ``need_cards``
-gives it the class ``zd-need-ref`` (its ``#fragment`` is the id of a need), so
-a link to a Doxygen page (Source, See also) does not make the script fetch
-that page. The copy has the type colors of the page that shows it, so all
-documents of a project must use the same ``needs_config.toml``. They do so
-already for the needs that they import from each other
-(``ZDOCS_NEEDS_CONFIG``, :doc:`consumer-contract`).
-
-The popup also opens on keyboard focus. Escape and a scroll of the page close
-it. A link in the popup gets no popup of its own. A device without hover (a
-touch screen) gets no popups. A browser does not let a page opened as
-``file://`` fetch other pages, so there only the links to needs on the same
-page get a popup; serve the HTML over HTTP to see all previews.
+When the pointer stays on a link to a need, in a card or in the text, a
+popup shows a copy of that card: the head, then the fields, then the text
+(:ref:`link-previews`). ``need_cards`` gives each link whose ``#fragment`` is
+the id of a need the class ``zd-need-ref``, and also the class of the
+previews, so a link to a need of another document gets a popup too. The copy
+has the type colors of the page that shows it, so all documents of a project
+must use the same ``needs_config.toml``. They do so already for the needs that
+they import from each other (``ZDOCS_NEEDS_CONFIG``, :doc:`consumer-contract`).
 
 The engine puts the references of a generated need (Depends on, Source, See
 also, Declared in) in a ``need-refs`` container: the card shows them as one
@@ -655,6 +645,66 @@ Use the link name from ``needs_config.toml`` (``covers``), not its
 error. A name that is no link type of the document is not an error, but it
 hides nothing. The outgoing side of the link stays. The links also stay in the
 need data, so ``needs.json``, need tables and need flows still show them.
+
+.. _link-previews:
+
+Link previews
+-------------
+
+Not a directive: the ``link_preview`` extension (loaded by ``zdocs_conf``, and
+by ``need_cards``) adds ``zdocs-link-preview.js`` and
+``zdocs-link-preview.css`` to each HTML page. Source:
+:external+zdocs-api:py:mod:`link_preview`. When the pointer stays on a
+cross-reference in the text, a popup shows a copy of the target:
+
+``:ref:`` to a section
+   The heading of the section and its first three blocks. The popup does not
+   show the sub-sections. A section that has only sub-sections shows their
+   titles.
+``:doc:``
+   The title of the page and its first three blocks.
+``:ref:`` or ``:numref:`` to a figure, a table or a code block
+   The element with its caption. For a label on a ``rubric``, the rubric and
+   the element after it.
+``:term:``
+   The term and its definition from the glossary.
+``:need:``, and a link in a need card to another need
+   The need card (:ref:`need cards <need-layouts>`).
+``:ref:`` to a label on a paragraph
+   The paragraph.
+
+The target can be on the same page, on another page of the document, or in
+another document on the same server (``:external+<prefix>:ref:`` and the other
+intersphinx roles). The script fetches the target page when the first popup
+for it opens, and keeps it for the next link to the same page. A popup that
+has more text than it shows ends with "…", and the popup scrolls.
+
+These links get no popup: the navigation, the breadcrumb, the "Previous" and
+"Next" buttons, a toctree, a ``contents`` list, the permalinks of the
+headings, a link to a web site or a Doxygen page, a link to the section or
+the card that holds the link, and a link to a target that the page does not
+have. The extension gives the class ``zd-xref`` to each link that goes to a
+page that Sphinx made (a role that Sphinx or intersphinx resolved), and the
+script takes only these links. So the script does not fetch a Doxygen page or
+a file.
+
+The popup also opens on keyboard focus. Escape and a scroll of the page close
+it. A link in the popup gets no popup of its own. A device without hover (a
+touch screen) gets no popups. A browser does not let a page opened as
+``file://`` fetch other pages, so there only the links to targets on the same
+page get a popup. Serve the HTML over HTTP to see all previews. A browser
+also does not let a page read a page of another server, so a link to another
+server gets no popup.
+
+To switch the previews off, set this value in ``conf.py``:
+
+.. code-block:: python
+
+   zdocs_link_preview = False
+
+Then no link gets the class, and the pages do not load the script. The
+default is ``True``. The previews are for HTML only: a PDF gets nothing from
+the extension.
 
 Doxylink prefixes
 -----------------

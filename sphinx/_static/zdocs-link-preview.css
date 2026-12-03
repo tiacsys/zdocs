@@ -1,0 +1,68 @@
+/* Copyright (c) 2026 inovex GmbH */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The popup of zdocs-link-preview.js: a copy of the target of a link. The
+ * link_preview extension adds this file to each page. zdocs-needs.css styles
+ * a need card in the popup.
+ *
+ * The script puts the popup in .rst-content (with sphinx_rtd_theme), so the
+ * rules of the theme for the text apply to the copy too.
+ */
+:root {
+    --zd-preview-bg: #ffffff;
+    --zd-preview-muted: #5f6670;
+    --zd-preview-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+html[data-theme="dark"],
+html.dark-mode {
+    --zd-preview-bg: #26272a;
+    --zd-preview-muted: #a3a3a3;
+    --zd-preview-shadow: 0 6px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px #3a3b3e;
+}
+
+.zd-preview {
+    position: fixed;
+    z-index: 1000;
+    width: min(640px, calc(100vw - 32px));
+    max-height: min(420px, 60vh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--zd-preview-bg);
+    border-radius: 6px;
+    box-shadow: var(--zd-preview-shadow);
+}
+.zd-preview[hidden] {
+    display: none;
+}
+
+/* A copy of a section, a term, a figure, a table or a code block. */
+.zd-preview .zd-preview-body {
+    padding: 12px 16px;
+    font-size: 90%;
+    line-height: 1.5;
+}
+.zd-preview .zd-preview-body :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0 0 8px;
+    font-size: 115%;
+}
+/* No space above the first block and below the last one. */
+.zd-preview .zd-preview-body > :first-child,
+.zd-preview .zd-preview-body > :first-child > :first-child {
+    margin-top: 0;
+}
+.zd-preview .zd-preview-body > :last-child,
+.zd-preview .zd-preview-body > :last-child > :last-child {
+    margin-bottom: 0;
+}
+.zd-preview .zd-preview-body img {
+    max-width: 100%;
+    max-height: 240px;
+    width: auto;
+    height: auto;
+}
+/* The preview has more than the popup shows. */
+.zd-preview .zd-preview-more {
+    margin: 0;
+    color: var(--zd-preview-muted);
+}
