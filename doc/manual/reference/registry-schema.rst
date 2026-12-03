@@ -246,6 +246,34 @@ Each entry in ``documents:``, keyed by its id:
    ``needs_config_state`` extension). Otherwise the pages of the peer do not
    show a new incoming link from this document.
 
+   ``json_path`` names the needs.json to import, for ``source: json`` only. By
+   default a peer imports ``deploy/<path>/needs.json``. ``json_path`` is for a
+   document that is built somewhere else, for example a licensed standard in a
+   local-only document set that must not go on the published site:
+
+   .. code-block:: yaml
+
+      iec61508-3:
+        kind: external                  # no build here, no intersphinx fetch
+        group: reference
+        remote-url: "http://localhost:8001/iec61508-3/"
+        needs:
+          source: json
+          json_path: ${IEC_DEPLOY}/html/iec61508-3/needs.json
+
+   ``~`` and ``$VAR`` / ``${VAR}`` are expanded. A relative path is resolved
+   against the directory of documents.yaml, as for ``doc_dir``. If the file
+   does not exist (another machine, CI, a variable that is not set), the
+   import is skipped and the build continues. The links to these needs are
+   then dead links. To build without a warning for them, give the link type
+   ``allow_dead_links = true`` in the needs configuration. The needs link to
+   their pages through ``remote-url``.
+
+   A ``kind: external`` document can have ``needs:`` only with ``json_path``,
+   because it has no deploy directory. An unknown key, a ``source`` that is
+   not ``json`` or ``inventory``, an empty ``json_path``, and ``json_path``
+   with ``source: inventory`` are configure-time errors.
+
 ``doxygen_tag``
    Opt-in; publishes this document's needs as Doxygen requirements, so a
    ``\verifies`` or ``\satisfies`` in any ``kind: doxygen`` peer resolves
@@ -358,7 +386,7 @@ The five kinds
 ======================  =========================================================  =========================================
 ``sphinx`` (default)     A local Sphinx build; an ``objects.inv``/needs.json peer   ``builders``
 ``doxygen``              A local Doxygen build; a ``doxygen.tag`` peer              — (no ``builders``; see below)
-``external``             No build; a ``:qmsdoc:`` target only                      ``remote-url``
+``external``             No build; a ``:qmsdoc:`` target, needs via ``json_path``  ``remote-url``
 ``sphinx-external``      No local build; a real intersphinx fetch at build time     ``remote-url``
 ``doxygen-external``     No local build; the engine downloads the tag file itself   ``remote-url``, ``remote-tagfile``
 ======================  =========================================================  =========================================

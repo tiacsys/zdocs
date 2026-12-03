@@ -193,6 +193,68 @@ def _validate_symbol_needs(doc_id, kind, block, documents):
         )
 
 
+#: Allowed keys inside a document's ``needs:`` block. ``filter``, ``type``,
+#: ``status`` and ``version`` shape the stub of ``source: inventory``;
+#: ``json_path`` names the needs.json of ``source: json`` explicitly.
+_NEEDS_KEYS = ("source", "filter", "type", "status", "version", "json_path")
+_NEEDS_SOURCES = ("json", "inventory")
+
+
+def _validate_needs(doc_id, kind, needs):
+    """Raise ``ValueError`` unless ``needs:`` is usable on ``doc_id``."""
+    if not isinstance(needs, dict):
+        raise ValueError(
+            f"docrefs: document '{doc_id}' has needs '{needs}' — use a mapping "
+            f"such as '{{source: json}}'"
+        )
+    unknown = sorted(set(needs) - set(_NEEDS_KEYS))
+    if unknown:
+        raise ValueError(
+            f"docrefs: document '{doc_id}' has unknown key(s) {unknown} in its "
+            f"'needs:' block — allowed keys are {_NEEDS_KEYS}"
+        )
+    source = needs.get("source", "json")
+    if source not in _NEEDS_SOURCES:
+        raise ValueError(
+            f"docrefs: document '{doc_id}' has needs.source '{source}', which is "
+            f"not one of {_NEEDS_SOURCES}"
+        )
+    json_path = needs.get("json_path")
+    if json_path is not None:
+        if source != "json":
+            raise ValueError(
+                f"docrefs: document '{doc_id}' has needs.json_path with "
+                f"'source: {source}' — json_path names a needs.json, so it "
+                f"needs 'source: json'"
+            )
+        if not isinstance(json_path, str) or not json_path.strip():
+            raise ValueError(
+                f"docrefs: document '{doc_id}' has needs.json_path "
+                f"'{json_path}' — it must be a non-empty path string"
+            )
+    if kind == "external" and json_path is None:
+        # A kind: external document has no build output, so there is no
+        # deploy/<path>/needs.json to fall back on.
+        raise ValueError(
+            f"docrefs: external document '{doc_id}' has 'needs:' without "
+            f"'json_path:' — name the needs.json file to import"
+        )
+
+
+def _needs_json_file(json_path, registry):
+    """The needs.json file that ``needs.json_path`` names.
+
+    ``~`` and ``$VAR`` / ``${VAR}`` are expanded; a relative path is resolved
+    against the directory of documents.yaml, like ``doc_dir:``. A variable
+    that is not set stays in the path, so the file does not exist and the
+    import is skipped.
+    """
+    path = Path(os.path.expanduser(os.path.expandvars(json_path)))
+    if not path.is_absolute():
+        path = (Path(registry).resolve().parent / path).resolve()
+    return path
+
+
 #: Allowed keys inside a document's ``doxygen_tag:`` block.
 _DOXYGEN_TAG_KEYS = ("types",)
 
@@ -304,6 +366,11 @@ def _validate(data):
             raise ValueError(
                 f"docrefs: {kind} document '{doc_id}' is missing a 'remote-tagfile:' field"
             )
+
+        # -- needs: importable needs ---------------------------------------
+        needs = meta.get("needs")
+        if needs is not None:
+            _validate_needs(doc_id, kind, needs)
 
         # -- doxygen_tag: publish the needs as a Doxygen tag file ---------
         #
@@ -1020,8 +1087,22 @@ def load(this_doc=None, registry=None):
             continue
 
         kind = meta.get("kind", "sphinx")
-        # External links have no build outputs — no inventory/tag/needs.
+        # External links have no build outputs — no inventory or tag. Their
+        # only import is a needs.json that `needs.json_path` names: a document
+        # built elsewhere, e.g. a local-only one that must stay off the site.
         if kind == "external":
+            needs_cfg = meta.get("needs")
+            if needs_cfg is not None:
+                json_path = _needs_json_file(needs_cfg["json_path"], registry)
+                if json_path.exists():
+                    needs_external_needs.append(
+                        {
+                            "json_path": str(json_path),
+                            "base_url": _resolve_external_url(
+                                meta["remote-url"], external_base_url
+                            ),
+                        }
+                    )
             continue
 
         path = meta.get("path", f"html/{doc_id}")
@@ -1062,7 +1143,10 @@ def load(this_doc=None, registry=None):
             if needs_cfg.get("source") == "inventory":
                 json_path = _needs_stub_from_inventory(html_dir, doc_id, needs_cfg)
             else:
-                candidate = html_dir / "needs.json"
+                if needs_cfg.get("json_path") is not None:
+                    candidate = _needs_json_file(needs_cfg["json_path"], registry)
+                else:
+                    candidate = html_dir / "needs.json"
                 json_path = candidate if candidate.exists() else None
             # Unlike intersphinx, sphinx-needs RAISES on a missing external
             # json_path, so this one entry must be gated on existence. It
